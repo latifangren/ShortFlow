@@ -24,6 +24,7 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("/canvas/", http.StripPrefix("/canvas/", s.canvasFiles()))
 	mux.HandleFunc("/api/projects", s.projects)
 	mux.HandleFunc("/api/templates", s.templates)
+	mux.HandleFunc("/api/packs", s.packs)
 	mux.HandleFunc("/api/projects/", s.project)
 	return mux
 }
@@ -137,6 +138,29 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch parts[1] {
+	case "settings":
+		var body Settings
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		if body.StylePack != "" && !ValidPack("style", body.StylePack) ||
+			body.CharacterPack != "" && !ValidPack("character", body.CharacterPack) ||
+			body.Renderer != "" && !ValidPack("renderer", body.Renderer) {
+			writeJSON(w, 400, map[string]string{"error": "pack tidak dikenal"})
+			return
+		}
+		if body.StylePack != "" {
+			p.Settings.StylePack = body.StylePack
+		}
+		if body.CharacterPack != "" {
+			p.Settings.CharacterPack = body.CharacterPack
+		}
+		if body.Renderer != "" {
+			p.Settings.Renderer = body.Renderer
+		}
+		_ = s.Store.SaveProject(p)
+		writeJSON(w, 200, p.Settings)
 	case "template":
 		var body struct {
 			ID string `json:"id"`
@@ -300,4 +324,8 @@ func (s *Server) canvasFiles() http.Handler {
 
 func (s *Server) templates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, Templates())
+}
+
+func (s *Server) packs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, Packs())
 }

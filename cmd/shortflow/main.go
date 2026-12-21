@@ -11,6 +11,10 @@ import (
 )
 
 func main() {
+	mcpMode := len(os.Args) > 1 && os.Args[1] == "mcp"
+	if mcpMode {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
 	addr := flag.String("addr", "127.0.0.1:8787", "alamat listen")
 	data := flag.String("data", "data", "folder data project/aset")
 	flag.Parse()
@@ -25,6 +29,13 @@ func main() {
 		log.Print("GEMINI_API_KEY terdeteksi: naskah + TTS berintonasi aktif")
 	} else {
 		log.Print("tanpa GEMINI_API_KEY: mode manual + audio placeholder")
+	}
+	if mcpMode {
+		m := &app.MCP{Store: store, Exec: &app.Executor{Store: store, Gemini: gemini, WorkDir: wd}}
+		if err := m.Serve(os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	srv := &app.Server{
 		Store: store,

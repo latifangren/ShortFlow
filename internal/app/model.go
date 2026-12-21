@@ -39,6 +39,7 @@ type Project struct {
 	Logs      []RunLog  `json:"logs,omitempty"`
 	Graph     *Graph    `json:"graph,omitempty"`
 	GateOK    bool      `json:"gateOk,omitempty"`
+	Settings  Settings  `json:"settings,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

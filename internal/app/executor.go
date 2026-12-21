@@ -149,7 +149,7 @@ func (e *Executor) render(p *Project) error {
 		})
 	}
 	manifest := filepath.Join(e.Store.Root, "out", p.ID+"-manifest.json")
-	raw, _ := json.Marshal(map[string]any{"topic": p.Topic, "scenes": scenes})
+	raw, _ := json.Marshal(map[string]any{"topic": p.Topic, "scenes": scenes, "settings": p.Settings})
 	if err := os.WriteFile(manifest, raw, 0o644); err != nil {
 		return err
 	}
