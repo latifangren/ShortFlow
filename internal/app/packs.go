@@ -36,11 +36,12 @@ func Packs() []Pack {
 		{"vox_style_explainer", "Vox Style Explainer"},
 		{"zackd_films_explainer", "Zack D Films"},
 		{"zelva_parallax_story", "Zelva Parallax Story"},
+		{"in-this-town", "In This Town (Roblox viral)"},
 	}
 	var out []Pack
 	for _, s := range styles {
 		ready := s.id == "vox_style_explainer" || s.id == "roblox_style_3d" ||
-			s.id == "paint_explainer" || s.id == "minutephysics_explainer"
+			s.id == "paint_explainer" || s.id == "minutephysics_explainer" || s.id == "in-this-town"
 		r := "render2d"
 		if s.id == "roblox_style_3d" {
 			r = "render2d (blocky) / threejs nanti"
