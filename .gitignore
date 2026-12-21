@@ -1,0 +1,43 @@
+# Kredensial — tidak pernah masuk repo
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials*.json
+secrets/
+
+# Data pengguna: project, aset hasil generate, output render
+projects/
+assets-cache/
+out/
+*.sqlite3
+*.sqlite3-journal
+
+# Go
+/shortflow
+*.test
+*.out
+
+# Node / frontend
+node_modules/
+web/dist/
+web/.vite/
+
+# Python worker
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Media hasil generate (aset contoh yang disengaja pakai git add -f)
+*.mp4
+*.mov
+*.wav
+*.mp3
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
