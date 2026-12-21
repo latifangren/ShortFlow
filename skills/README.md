@@ -17,3 +17,4 @@ memakainya bersama ShortFlow MCP.
 - `zackd_films_explainer/` — Zack D Films (katalog Viral Shorts Toolkit, Azou)
 - `zelva_parallax_story/` — Zelva Parallax Story (katalog Viral Shorts Toolkit, Azou)
 - `in-this-town/` — cerita balok Roblox viral (davidalfasunarna)
+- `video-shotcraft/` — promo sinematik Remotion (Vincentwei1021, Apache-2.0)

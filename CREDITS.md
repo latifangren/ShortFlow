@@ -14,4 +14,5 @@ dengan credit dan tautan ke sumbernya.
 | AI-Youtube-Shorts-Generator | Anil-matcha | https://github.com/Anil-matcha/AI-Youtube-Shorts-Generator | Framework skor viral |
 | Stickman-Studio | atharv01h | https://github.com/atharv01h/Stickman-Studio | Pola Animate offline |
 | open-higgsfield | TechBeme | https://github.com/TechBeme/open-higgsfield | Pola provider adapter |
+| video-shotcraft | Vincentwei1021 | https://github.com/Vincentwei1021/video-shotcraft | Shot recipe + Remotion renderer (Apache-2.0) |
 | humanizer | Siqi Chen (blader) | https://github.com/blader/humanizer | Referensi de-AI naskah (MIT) |

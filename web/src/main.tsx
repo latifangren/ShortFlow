@@ -12,7 +12,7 @@ const TYPES = ["topic","script","scenes","intonation","voice","visual","caption"
 
 type GNode = { id: string; type: string; label: string; x: number; y: number };
 type GEdge = { from: string; to: string };
-type Project = { id: string; topic: string; scenes: Scene[]; videoPath?: string; logs?: Log[] };
+type Project = { id: string; topic: string; scenes: Scene[]; videoPath?: string; logs?: Log[]; settings?: {stylePack?:string;characterPack?:string;renderer?:string} };
 type Scene = { id: string; text: string; status: string; durationSec?: number; emotion: { label: string } };
 type Log = { step: string; sceneId?: string; result: string; detail?: string };
 
@@ -46,6 +46,8 @@ function App() {
   const [newType, setNewType] = useState("voice");
   const [msg, setMsg] = useState("");
   const [templates, setTemplates] = useState<{id:string;name:string}[]>([]);
+  const [tab, setTab] = useState<"canvas"|"workbench">("canvas");
+  const [sel, setSel] = useState(0);
 
   const load = useCallback(async (id: string) => {
     const g = await api<{ nodes: GNode[]; edges: GEdge[] }>("GET", `/api/projects/${id}/graph`);
@@ -83,7 +85,9 @@ function App() {
   return (
     <div className="app">
       <header>
-        <b>⚡ ShortFlow Canvas</b>
+        <b>⚡ ShortFlow</b>
+        <button onClick={() => setTab("canvas")} className={tab==="canvas"?"primary":""}>Canvas</button>
+        <button onClick={() => setTab("workbench")} className={tab==="workbench"?"primary":""}>Workbench</button>
         <select value={pid} onChange={async (e) => { setPid(e.target.value); await load(e.target.value); }}>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.topic} ({p.scenes.length} scene)</option>)}
         </select>
@@ -123,6 +127,49 @@ function App() {
         }}>Export JSON</button>
         <span>{msg}</span>
       </header>
+      {tab === "workbench" && project ? (
+        <div className="wb">
+          <div className="wbmain">
+            <div className="wbpreview">
+              {project.videoPath
+                ? <video controls src={`/api/projects/${pid}/video?t=${Date.now()}`} />
+                : <p>Belum ada hasil render.</p>}
+            </div>
+            <div className="wbtracks">
+              {(["shot","caption","voice"] as const).map((track) => (
+                <div className="wbtrack" key={track}><span>{track}</span>
+                  <div className="wblane">
+                    {project.scenes.map((sc, i) => (
+                      <button key={sc.id} onClick={() => setSel(i)}
+                        className={"wbclip " + track + (i === sel ? " sel" : "")}
+                        style={{ flexGrow: sc.durationSec || 3 }}
+                        title={sc.text}>
+                        {track === "shot" ? `S${i+1} ${sc.emotion.label}`
+                          : track === "caption" ? sc.text
+                          : `${sc.status} ${(sc.durationSec||0).toFixed(1)}s`}
+                      </button>))}
+                  </div>
+                </div>))}
+            </div>
+          </div>
+          <aside className="wbinspector">
+            <h3>Inspector — Scene {sel+1}</h3>
+            <label>Teks<textarea rows={4} value={project.scenes[sel]?.text || ""}
+              onChange={(e) => setProject({ ...project, scenes: project.scenes.map((sc,i)=> i===sel?{...sc,text:e.target.value}:sc) })} /></label>
+            <label>Emosi<select value={project.scenes[sel]?.emotion.label || "mocking"}
+              onChange={(e) => setProject({ ...project, scenes: project.scenes.map((sc,i)=> i===sel?{...sc,emotion:{label:e.target.value}}:sc) })}>
+              {["mocking","challenging","excited","warning","dismissive","serious"].map((x)=><option key={x}>{x}</option>)}
+            </select></label>
+            <p><small>Style: {project.settings?.stylePack || "-"} · Karakter: {project.settings?.characterPack || "-"} · Renderer: {project.settings?.renderer || "-"}</small></p>
+            <button className="primary" onClick={async () => {
+              await api("PUT", `/api/projects/${pid}`, { scenes: project.scenes });
+              setMsg("scene tersimpan — Run untuk render ulang (cache per scene)");
+            }}>Simpan scene</button>
+            <div className="log">{(project.logs || []).slice(-8)
+              .map((l) => `${l.step} ${l.sceneId || ""} ${l.result}`).join("\n")}</div>
+          </aside>
+        </div>
+      ) : (
       <div className="wrap">
         <div className="board">
           <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes}
@@ -144,6 +191,7 @@ function App() {
             .map((l) => `${l.step} ${l.sceneId || ""} ${l.result} ${l.detail || ""}`).join("\n")}</div>
         </aside>
       </div>
+      )}
     </div>
   );
 }

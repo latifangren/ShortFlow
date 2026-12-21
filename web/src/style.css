@@ -16,3 +16,21 @@ video { width: 100%; border-radius: 10px; }
 .stage span { font-size: 11px; color: #9aa3c7; }
 .react-flow__node.selected .stage { border-color: #e8b400; }
 .filebtn { background:#232947; border:1px solid #3a4170; border-radius:8px; padding:7px 12px; cursor:pointer; }
+
+.wb{display:flex;gap:12px;padding:12px;height:calc(100vh - 54px);box-sizing:border-box}
+.wbmain{flex:1;display:flex;flex-direction:column;gap:12px;min-width:0}
+.wbpreview{flex:1;display:flex;justify-content:center;background:#0b0f16;border:1px solid #26314a;border-radius:10px;padding:10px}
+.wbpreview video{height:100%;max-width:100%}
+.wbtracks{display:flex;flex-direction:column;gap:6px}
+.wbtrack{display:flex;gap:8px;align-items:stretch}
+.wbtrack>span{width:58px;color:#8ea3c7;font-size:12px;padding-top:8px;text-transform:uppercase}
+.wblane{flex:1;display:flex;gap:3px}
+.wbclip{flex-basis:0;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+ background:#1b2740;color:#dbe6ff;border:1px solid #33477a;border-radius:6px;padding:8px 6px;cursor:pointer;text-align:left}
+.wbclip.caption{background:#17301f;border-color:#2c5c3a}
+.wbclip.voice{background:#33240f;border-color:#6b4d1c}
+.wbclip.sel{outline:2px solid #f5b301}
+.wbinspector{width:300px;background:#101827;border:1px solid #26314a;border-radius:10px;padding:12px;overflow:auto}
+.wbinspector label{display:block;margin:10px 0;color:#8ea3c7;font-size:13px}
+.wbinspector textarea,.wbinspector select{width:100%;margin-top:4px;background:#0b0f16;color:#e8eefc;
+ border:1px solid #33477a;border-radius:6px;padding:7px;box-sizing:border-box}
