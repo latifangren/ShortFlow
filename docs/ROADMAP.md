@@ -31,12 +31,12 @@ Pekerjaan:
 
 Kriteria keluar:
 
-- [ ] Satu video 45–60 detik selesai dari topik sampai export tanpa
+- [x] Satu video 45–60 detik selesai dari topik sampai export tanpa
       menyentuh alat lain di tengah.
 - [ ] Suara dinilai pemilik proyek tidak robot dibanding TTS datar.
-- [ ] Edit satu scene lalu jalan ulang terbukti tidak generate ulang
+- [x] Edit satu scene lalu jalan ulang terbukti tidak generate ulang
       scene lain (log cache).
-- [ ] Biaya jalur default Rp0, tidak ada panggilan berbayar.
+- [x] Biaya jalur default Rp0, tidak ada panggilan berbayar.
 
 Di luar fase ini: canvas, gambar AI, modul Clip/Animate/Publish.
 

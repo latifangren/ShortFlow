@@ -37,6 +37,8 @@ type Project struct {
 	VideoPath string    `json:"videoPath,omitempty"`
 	QC        string    `json:"qc,omitempty"`
 	Logs      []RunLog  `json:"logs,omitempty"`
+	Graph     *Graph    `json:"graph,omitempty"`
+	GateOK    bool      `json:"gateOk,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

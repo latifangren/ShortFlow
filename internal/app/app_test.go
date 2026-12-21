@@ -39,3 +39,15 @@ func TestAssetDedupe(t *testing.T) {
 		t.Fatalf("aset identik harus satu nama: %s vs %s", a, b)
 	}
 }
+
+func TestGraphTopoAndCycle(t *testing.T) {
+	g := DefaultGraph()
+	order, err := g.Topo()
+	if err != nil || len(order) != len(g.Nodes) || order[0].Type != "topic" {
+		t.Fatalf("topo: %v %v", order, err)
+	}
+	g.Edges = append(g.Edges, Edge{From: "n_export", To: "n_topic"})
+	if err := g.Validate(); err == nil {
+		t.Fatal("siklus harus ditolak")
+	}
+}

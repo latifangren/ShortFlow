@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -31,6 +32,13 @@ func (e *Executor) VoiceScene(p *Project, sc *Scene) error {
 		provider = "gemini:" + e.Gemini.TTS + ":" + e.Gemini.Voice
 	}
 	emo, _ := json.Marshal(sc.Emotion)
+	if strings.HasPrefix(sc.AudioHash, "bridge:") && sc.AudioAsset != "" {
+		if _, err := os.Stat(e.Store.AssetPath(sc.AudioAsset)); err == nil {
+			sc.Status = "cached"
+			e.log(p, sc.ID, "voice", "cached", "audio bridge eksternal")
+			return nil
+		}
+	}
 	hash := Hash(provider, sc.Text, string(emo))
 	if sc.AudioHash == hash && sc.AudioAsset != "" {
 		if _, err := os.Stat(e.Store.AssetPath(sc.AudioAsset)); err == nil {
@@ -81,11 +89,36 @@ func wavSeconds(wav []byte) float64 {
 
 // Run executes voice for every scene, then renders and QCs the video.
 func (e *Executor) Run(p *Project) error {
+	if p.Graph != nil {
+		if err := p.Graph.Validate(); err != nil {
+			return err
+		}
+		order, _ := p.Graph.Topo()
+		names := ""
+		for _, n := range order {
+			names += n.Type + ">"
+		}
+		e.log(p, "", "graph", "info", names)
+		if p.Graph.Has("gate") && !p.GateOK {
+			e.log(p, "", "gate", "info", "menunggu persetujuan manusia")
+			_ = e.Store.SaveProject(p)
+			return ErrGatePending
+		}
+		if !p.Graph.Has("voice") {
+			e.log(p, "", "voice", "info", "node voice tidak ada di graph, dilewati")
+			goto render
+		}
+	}
 	for i := range p.Scenes {
 		if err := e.VoiceScene(p, &p.Scenes[i]); err != nil {
 			_ = e.Store.SaveProject(p)
 			return err
 		}
+	}
+render:
+	if p.Graph != nil && !p.Graph.Has("render") {
+		e.log(p, "", "render", "info", "node render tidak ada di graph, dilewati")
+		return e.Store.SaveProject(p)
 	}
 	if err := e.render(p); err != nil {
 		e.log(p, "", "render", "failed", err.Error())
@@ -151,3 +184,5 @@ func (e *Executor) qc(p *Project) string {
 }
 
 var _ = strconv.Itoa
+
+var ErrGatePending = errors.New("gate persetujuan belum disetujui")

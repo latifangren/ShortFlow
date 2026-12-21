@@ -41,3 +41,5 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
+*.tsbuildinfo
+dist/

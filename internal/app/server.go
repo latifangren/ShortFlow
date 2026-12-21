@@ -1,8 +1,11 @@
 package app
 
 import (
+	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,7 +21,9 @@ type Server struct {
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.ui)
+	mux.Handle("/canvas/", http.StripPrefix("/canvas/", s.canvasFiles()))
 	mux.HandleFunc("/api/projects", s.projects)
+	mux.HandleFunc("/api/templates", s.templates)
 	mux.HandleFunc("/api/projects/", s.project)
 	return mux
 }
@@ -132,6 +137,49 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch parts[1] {
+	case "template":
+		var body struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, t := range Templates() {
+			if t.ID == body.ID {
+				p.Graph = t.Graph
+				p.Template = t.ID
+				p.GateOK = false
+				_ = s.Store.SaveProject(p)
+				writeJSON(w, 200, t.Graph)
+				return
+			}
+		}
+		writeJSON(w, 404, map[string]string{"error": "template tidak ada"})
+	case "graph":
+		if r.Method == http.MethodPut {
+			var g Graph
+			if err := json.NewDecoder(r.Body).Decode(&g); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			if err := g.Validate(); err != nil {
+				writeJSON(w, 400, map[string]string{"error": err.Error()})
+				return
+			}
+			p.Graph = &g
+			_ = s.Store.SaveProject(p)
+		}
+		if p.Graph == nil {
+			p.Graph = DefaultGraph()
+			_ = s.Store.SaveProject(p)
+		}
+		writeJSON(w, 200, p.Graph)
+	case "gate":
+		var body struct {
+			Approve bool `json:"approve"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		p.GateOK = body.Approve
+		_ = s.Store.SaveProject(p)
+		writeJSON(w, 200, map[string]bool{"gateOk": p.GateOK})
 	case "run":
 		if r.Method != http.MethodPost {
 			writeJSON(w, 405, map[string]string{"error": "method"})
@@ -149,6 +197,38 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		}
 		http.ServeFile(w, r, p.VideoPath)
 	case "audio":
+		if len(parts) < 3 {
+			writeJSON(w, 400, map[string]string{"error": "scene id"})
+			return
+		}
+		if r.Method == http.MethodPost {
+			// Bridge mode: an external agent (e.g. Skyla/Muse) supplies
+			// voice audio per scene instead of a provider API key.
+			data, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+			if err != nil || len(data) == 0 {
+				writeJSON(w, 400, map[string]string{"error": "audio kosong"})
+				return
+			}
+			for i := range p.Scenes {
+				if p.Scenes[i].ID == parts[2] {
+					name, err := s.Store.SaveAsset(data, ".wav")
+					if err != nil {
+						writeJSON(w, 500, map[string]string{"error": err.Error()})
+						return
+					}
+					p.Scenes[i].AudioAsset = name
+					p.Scenes[i].AudioHash = "bridge:" + Hash(string(data))
+					p.Scenes[i].DurationSec = wavSeconds(data)
+					p.Scenes[i].Status = "voiced"
+					s.Exec.log(p, p.Scenes[i].ID, "voice", "generated", "bridge eksternal")
+					_ = s.Store.SaveProject(p)
+					writeJSON(w, 200, p.Scenes[i])
+					return
+				}
+			}
+			writeJSON(w, 404, map[string]string{"error": "scene tidak ada"})
+			return
+		}
 		if len(parts) < 3 {
 			writeJSON(w, 400, map[string]string{"error": "scene id"})
 			return
@@ -208,4 +288,16 @@ func (s *Server) ui(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(uiHTML))
+}
+
+//go:embed all:webdist
+var webdist embed.FS
+
+func (s *Server) canvasFiles() http.Handler {
+	sub, _ := fs.Sub(webdist, "webdist")
+	return http.FileServer(http.FS(sub))
+}
+
+func (s *Server) templates(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, Templates())
 }
