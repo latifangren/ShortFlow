@@ -81,7 +81,7 @@ func (m *MCP) tools() []map[string]any {
 					}, "required": []string{"text"}}},
 				"stylePack":     strProp("id style pack"),
 				"characterPack": strProp("hoodie-2.5d|roblox-blocky|none"),
-				"renderer":      strProp("render2d"),
+				"renderer":      strProp("render2d|remotion"),
 			}, "topic", "scenes"),
 		tool("set_settings", "Ganti style/character/renderer pack project",
 			map[string]any{"projectId": strProp("id"), "stylePack": strProp("id"),
@@ -269,7 +269,7 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 				}
 				p.Scenes[i].AudioAsset = asset
 				p.Scenes[i].AudioHash = "bridge:" + Hash(string(data))
-				p.Scenes[i].DurationSec = wavSeconds(data)
+				p.Scenes[i].DurationSec = audioDurationSec(m.Store.AssetPath(asset), data)
 				p.Scenes[i].Status = "voiced"
 				if err := m.Store.SaveProject(p); err != nil {
 					return "", err

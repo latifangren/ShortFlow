@@ -1,19 +1,39 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Player, type PlayerRef } from "@remotion/player";
 import {
   ReactFlow, Background, Controls, MiniMap, Handle, Position,
   addEdge, useNodesState, useEdgesState,
   type Node, type Edge, type Connection,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { ShortFlowVideo } from "../../workers/remotion/src/ShortFlowVideo";
+import { buildTimeline, FPS, HEIGHT, WIDTH } from "../../workers/remotion/src/timing";
+import type { ShortFlowProps } from "../../workers/remotion/src/types";
 import "./style.css";
 
 const TYPES = ["topic","script","scenes","intonation","voice","visual","caption","gate","render","qc","export"];
 
 type GNode = { id: string; type: string; label: string; x: number; y: number };
 type GEdge = { from: string; to: string };
-type Project = { id: string; topic: string; scenes: Scene[]; videoPath?: string; logs?: Log[]; settings?: {stylePack?:string;characterPack?:string;renderer?:string} };
-type Scene = { id: string; text: string; status: string; durationSec?: number; emotion: { label: string } };
+type Emotion = { label: string; tempo?: string; emphasis?: string[]; pauseAfterMs?: number };
+type Project = {
+  id: string;
+  topic: string;
+  scenes: Scene[];
+  videoPath?: string;
+  updatedAt?: string;
+  logs?: Log[];
+  settings?: { stylePack?: string; characterPack?: string; renderer?: string };
+};
+type Scene = {
+  id: string;
+  text: string;
+  status: string;
+  audioAsset?: string;
+  durationSec?: number;
+  emotion: Emotion;
+};
 type Log = { step: string; sceneId?: string; result: string; detail?: string };
 
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -47,7 +67,36 @@ function App() {
   const [msg, setMsg] = useState("");
   const [templates, setTemplates] = useState<{id:string;name:string}[]>([]);
   const [tab, setTab] = useState<"canvas"|"workbench">("canvas");
+  const [previewMode, setPreviewMode] = useState<"player"|"video">("player");
   const [sel, setSel] = useState(0);
+  const playerRef = useRef<PlayerRef>(null);
+
+  const playerProps = useMemo<ShortFlowProps>(() => ({
+    topic: project?.topic || "ShortFlow",
+    settings: project?.settings,
+    scenes: (project?.scenes || []).map((sc) => ({
+      id: sc.id,
+      text: sc.text,
+      emotion: sc.emotion?.label || "mocking",
+      tempo: sc.emotion?.tempo || "normal",
+      duration: sc.durationSec || 0,
+      pauseMs: sc.emotion?.pauseAfterMs ?? 200,
+      audioSrc: sc.audioAsset && pid ? `/api/projects/${pid}/audio/${sc.id}` : undefined,
+    })),
+  }), [pid, project]);
+
+  const timeline = useMemo(
+    () => buildTimeline(playerProps.scenes, FPS),
+    [playerProps.scenes]
+  );
+
+  const selectScene = (index: number) => {
+    setSel(index);
+    const target = timeline.items[index];
+    if (target && playerRef.current) {
+      playerRef.current.seekTo(target.startFrame);
+    }
+  };
 
   const load = useCallback(async (id: string) => {
     const g = await api<{ nodes: GNode[]; edges: GEdge[] }>("GET", `/api/projects/${id}/graph`);
@@ -131,16 +180,51 @@ function App() {
         <div className="wb">
           <div className="wbmain">
             <div className="wbpreview">
-              {project.videoPath
-                ? <video controls src={`/api/projects/${pid}/video?t=${Date.now()}`} />
-                : <p>Belum ada hasil render.</p>}
+              <div className="wbpreview-bar">
+                <button
+                  onClick={() => setPreviewMode("player")}
+                  className={previewMode === "player" ? "primary" : ""}
+                >
+                  Player (Live)
+                </button>
+                <button
+                  onClick={() => setPreviewMode("video")}
+                  className={previewMode === "video" ? "primary" : ""}
+                >
+                  MP4 Hasil Render
+                </button>
+                <span className="wbmeta">
+                  1080×1920 · {FPS}fps · {(timeline.totalFrames / FPS).toFixed(1)}s
+                </span>
+              </div>
+              <div className="wbstage">
+                {previewMode === "player" ? (
+                  <Player
+                    ref={playerRef}
+                    component={ShortFlowVideo}
+                    inputProps={playerProps}
+                    durationInFrames={timeline.totalFrames}
+                    fps={FPS}
+                    compositionWidth={WIDTH}
+                    compositionHeight={HEIGHT}
+                    controls
+                    loop
+                    clickToPlay
+                    style={{ height: "100%", width: "auto", aspectRatio: "9 / 16", borderRadius: 10 }}
+                  />
+                ) : project.videoPath ? (
+                  <video controls src={`/api/projects/${pid}/video?v=${encodeURIComponent(project.updatedAt || "1")}`} />
+                ) : (
+                  <p className="wbempty">Belum ada hasil render. Pilih renderer lalu klik Run.</p>
+                )}
+              </div>
             </div>
             <div className="wbtracks">
               {(["shot","caption","voice"] as const).map((track) => (
                 <div className="wbtrack" key={track}><span>{track}</span>
                   <div className="wblane">
                     {project.scenes.map((sc, i) => (
-                      <button key={sc.id} onClick={() => setSel(i)}
+                      <button key={sc.id} onClick={() => selectScene(i)}
                         className={"wbclip " + track + (i === sel ? " sel" : "")}
                         style={{ flexGrow: sc.durationSec || 3 }}
                         title={sc.text}>
@@ -157,10 +241,22 @@ function App() {
             <label>Teks<textarea rows={4} value={project.scenes[sel]?.text || ""}
               onChange={(e) => setProject({ ...project, scenes: project.scenes.map((sc,i)=> i===sel?{...sc,text:e.target.value}:sc) })} /></label>
             <label>Emosi<select value={project.scenes[sel]?.emotion.label || "mocking"}
-              onChange={(e) => setProject({ ...project, scenes: project.scenes.map((sc,i)=> i===sel?{...sc,emotion:{label:e.target.value}}:sc) })}>
+              onChange={(e) => setProject({ ...project, scenes: project.scenes.map((sc,i)=> i===sel?{...sc,emotion:{...sc.emotion,label:e.target.value}}:sc) })}>
               {["mocking","challenging","excited","warning","dismissive","serious"].map((x)=><option key={x}>{x}</option>)}
             </select></label>
-            <p><small>Style: {project.settings?.stylePack || "-"} · Karakter: {project.settings?.characterPack || "-"} · Renderer: {project.settings?.renderer || "-"}</small></p>
+            <label>Renderer<select value={project.settings?.renderer || "render2d"}
+              onChange={async (e) => {
+                const renderer = e.target.value;
+                try {
+                  const settings = await api<Project["settings"]>("POST", `/api/projects/${pid}/settings`, { renderer });
+                  setProject({ ...project, settings });
+                  setMsg(`renderer diubah ke ${renderer}`);
+                } catch (err) { setMsg(String((err as Error).message)); }
+              }}>
+              <option value="remotion">Remotion (Editorial Motion)</option>
+              <option value="render2d">Render2D (Pillow fallback)</option>
+            </select></label>
+            <p><small>Style: {project.settings?.stylePack || "-"} · Karakter: {project.settings?.characterPack || "-"} · Renderer: {project.settings?.renderer || "render2d"}</small></p>
             <button className="primary" onClick={async () => {
               await api("PUT", `/api/projects/${pid}`, { scenes: project.scenes });
               setMsg("scene tersimpan — Run untuk render ulang (cache per scene)");
@@ -186,7 +282,7 @@ function App() {
               <br /><small>{s.status} {s.durationSec ? s.durationSec.toFixed(1) + "s" : ""}</small></div>
           ))}
           <h3>Hasil</h3>
-          {project?.videoPath && <video controls src={`/api/projects/${pid}/video?t=${Date.now()}`} />}
+          {project?.videoPath && <video controls src={`/api/projects/${pid}/video?v=${encodeURIComponent(project.updatedAt || "1")}`} />}
           <div className="log">{(project?.logs || []).slice(-12)
             .map((l) => `${l.step} ${l.sceneId || ""} ${l.result} ${l.detail || ""}`).join("\n")}</div>
         </aside>

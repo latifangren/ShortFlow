@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,7 +66,7 @@ func (e *Executor) VoiceScene(p *Project, sc *Scene) error {
 		return err
 	}
 	sc.AudioAsset, sc.AudioHash, sc.Status = name, hash, "voiced"
-	sc.DurationSec = wavSeconds(wav)
+	sc.DurationSec = audioDurationSec(e.Store.AssetPath(name), wav)
 	e.log(p, sc.ID, "voice", "generated", fmt.Sprintf("%.2fs", sc.DurationSec))
 	return nil
 }
@@ -80,11 +81,68 @@ func silentWAV(seconds float64) []byte {
 	return pcmToWAV(make([]byte, n*2), 24000)
 }
 
+// audioDurationSec measures real audio duration via ffprobe, falling back to
+// RIFF/WAV header parsing when ffprobe is unavailable or fails.
+func audioDurationSec(path string, raw []byte) float64 {
+	if path != "" {
+		out, err := exec.Command("ffprobe",
+			"-v", "error",
+			"-show_entries", "format=duration",
+			"-of", "default=noprint_wrappers=1:nokey=1",
+			path,
+		).Output()
+		if err == nil {
+			if d, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); err == nil && d > 0 && !math.IsNaN(d) && !math.IsInf(d, 0) {
+				return d
+			}
+		}
+	}
+	return wavSeconds(raw)
+}
+
+// wavSeconds parses RIFF/WAV fmt and data chunks so non-24kHz or stereo audio
+// reports its real duration instead of assuming 24kHz 16-bit mono.
 func wavSeconds(wav []byte) float64 {
-	if len(wav) <= 44 {
+	if len(wav) < 12 || string(wav[0:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return 0
 	}
-	return float64(len(wav)-44) / 2 / 24000
+	var byteRate uint32
+	var dataSize uint32
+	for pos := 12; pos+8 <= len(wav); {
+		chunkID := string(wav[pos : pos+4])
+		chunkSize := binary.LittleEndian.Uint32(wav[pos+4 : pos+8])
+		payload := pos + 8
+		if payload+int(chunkSize) > len(wav) {
+			if chunkID == "data" && byteRate > 0 {
+				dataSize = uint32(len(wav) - payload)
+			}
+			break
+		}
+		switch chunkID {
+		case "fmt ":
+			if chunkSize >= 16 {
+				channels := binary.LittleEndian.Uint16(wav[payload+2 : payload+4])
+				sampleRate := binary.LittleEndian.Uint32(wav[payload+4 : payload+8])
+				br := binary.LittleEndian.Uint32(wav[payload+8 : payload+12])
+				bits := binary.LittleEndian.Uint16(wav[payload+14 : payload+16])
+				if br > 0 {
+					byteRate = br
+				} else if channels > 0 && sampleRate > 0 && bits > 0 {
+					byteRate = sampleRate * uint32(channels) * uint32(bits/8)
+				}
+			}
+		case "data":
+			dataSize = chunkSize
+		}
+		pos = payload + int(chunkSize)
+		if chunkSize%2 == 1 {
+			pos++
+		}
+	}
+	if byteRate == 0 || dataSize == 0 {
+		return 0
+	}
+	return float64(dataSize) / float64(byteRate)
 }
 
 // Run executes voice for every scene, then renders and QCs the video.
@@ -132,8 +190,10 @@ render:
 }
 
 type renderScene struct {
+	ID       string  `json:"id,omitempty"`
 	Text     string  `json:"text"`
 	Emotion  string  `json:"emotion"`
+	Tempo    string  `json:"tempo,omitempty"`
 	Audio    string  `json:"audio"`
 	Duration float64 `json:"duration"`
 	PauseMs  int     `json:"pauseMs"`
@@ -142,9 +202,13 @@ type renderScene struct {
 func (e *Executor) render(p *Project) error {
 	var scenes []renderScene
 	for _, sc := range p.Scenes {
+		audio := ""
+		if sc.AudioAsset != "" {
+			audio = e.Store.AssetPath(sc.AudioAsset)
+		}
 		scenes = append(scenes, renderScene{
-			Text: sc.Text, Emotion: sc.Emotion.Label,
-			Audio:    e.Store.AssetPath(sc.AudioAsset),
+			ID: sc.ID, Text: sc.Text, Emotion: sc.Emotion.Label, Tempo: sc.Emotion.Tempo,
+			Audio:    audio,
 			Duration: sc.DurationSec, PauseMs: sc.Emotion.PauseAfterMs,
 		})
 	}
@@ -154,11 +218,18 @@ func (e *Executor) render(p *Project) error {
 		return err
 	}
 	out := filepath.Join(e.Store.Root, "out", p.ID+".mp4")
-	script := filepath.Join(e.WorkDir, "workers", "render2d", "render.py")
-	cmd := exec.Command("python3", script, manifest, out)
+	var cmd *exec.Cmd
+	switch p.Settings.Renderer {
+	case "remotion":
+		script := filepath.Join(e.WorkDir, "workers", "remotion", "render.mjs")
+		cmd = exec.Command("node", script, manifest, out)
+	default:
+		script := filepath.Join(e.WorkDir, "workers", "render2d", "render.py")
+		cmd = exec.Command("python3", script, manifest, out)
+	}
 	cmd.Dir = e.WorkDir
 	if b, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("render worker: %v: %s", err, truncate(string(b), 500))
+		return fmt.Errorf("render worker (%s): %v: %s", p.Settings.Renderer, err, truncate(string(b), 500))
 	}
 	p.VideoPath = out
 	return nil

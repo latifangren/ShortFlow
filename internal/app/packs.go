@@ -64,7 +64,7 @@ func Packs() []Pack {
 		Pack{ID: "threejs", Kind: "renderer", Name: "Three.js WebGL",
 			Desc: "3D beneran di browser headless (roblox/fern/map)", Ready: false},
 		Pack{ID: "remotion", Kind: "renderer", Name: "Remotion",
-			Desc: "React video, komponen kaya", Ready: false},
+			Desc: "React video vertikal 1080x1920, template Editorial Motion", Ready: true},
 		Pack{ID: "blender", Kind: "renderer", Name: "Blender",
 			Desc: "Render 3D penuh lewat subprocess", Ready: false},
 	)

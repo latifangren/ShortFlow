@@ -242,7 +242,7 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 					}
 					p.Scenes[i].AudioAsset = name
 					p.Scenes[i].AudioHash = "bridge:" + Hash(string(data))
-					p.Scenes[i].DurationSec = wavSeconds(data)
+					p.Scenes[i].DurationSec = audioDurationSec(s.Store.AssetPath(name), data)
 					p.Scenes[i].Status = "voiced"
 					s.Exec.log(p, p.Scenes[i].ID, "voice", "generated", "bridge eksternal")
 					_ = s.Store.SaveProject(p)
