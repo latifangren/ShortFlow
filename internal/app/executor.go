@@ -28,10 +28,6 @@ func (e *Executor) log(p *Project, sceneID, step, result, detail string) {
 // Cache key covers text + emotion + provider, so editing one scene
 // never regenerates the others.
 func (e *Executor) VoiceScene(p *Project, sc *Scene) error {
-	provider := "placeholder"
-	if e.Gemini.Available() {
-		provider = "gemini:" + e.Gemini.TTS + ":" + e.Gemini.Voice
-	}
 	emo, _ := json.Marshal(sc.Emotion)
 	if strings.HasPrefix(sc.AudioHash, "bridge:") && sc.AudioAsset != "" {
 		if _, err := os.Stat(e.Store.AssetPath(sc.AudioAsset)); err == nil {
@@ -40,34 +36,45 @@ func (e *Executor) VoiceScene(p *Project, sc *Scene) error {
 			return nil
 		}
 	}
-	hash := Hash(provider, sc.Text, string(emo))
+	// Tier chain: each provider's cache is checked before paying for
+	// synthesis; a failing tier falls through to the next one.
+	for _, prov := range VoiceChain(e.Gemini) {
+		hash := Hash(prov.Name(), sc.Text, string(emo))
+		if sc.AudioHash == hash && sc.AudioAsset != "" {
+			if _, err := os.Stat(e.Store.AssetPath(sc.AudioAsset)); err == nil {
+				sc.Status = "cached"
+				e.log(p, sc.ID, "voice", "cached", prov.Name())
+				return nil
+			}
+		}
+		wav, err := prov.Speak(*sc)
+		if err != nil {
+			e.log(p, sc.ID, "voice", "failed", prov.Name()+": "+err.Error())
+			continue
+		}
+		return e.saveVoice(p, sc, wav, hash, prov.Name())
+	}
+	hash := Hash("placeholder", sc.Text, string(emo))
 	if sc.AudioHash == hash && sc.AudioAsset != "" {
 		if _, err := os.Stat(e.Store.AssetPath(sc.AudioAsset)); err == nil {
 			sc.Status = "cached"
-			e.log(p, sc.ID, "voice", "cached", sc.Text)
+			e.log(p, sc.ID, "voice", "cached", "placeholder")
 			return nil
 		}
 	}
-	var wav []byte
-	var err error
-	if e.Gemini.Available() {
-		wav, err = e.Gemini.Speak(*sc)
-		if err != nil {
-			sc.Status = "failed"
-			e.log(p, sc.ID, "voice", "failed", err.Error())
-			return err
-		}
-	} else {
-		wav = silentWAV(estimateSeconds(sc.Text))
-		e.log(p, sc.ID, "voice", "info", "tanpa GEMINI_API_KEY: audio placeholder senyap")
-	}
+	e.log(p, sc.ID, "voice", "info", "tidak ada provider suara: audio placeholder senyap")
+	return e.saveVoice(p, sc, silentWAV(estimateSeconds(sc.Text)), hash, "placeholder")
+}
+
+func (e *Executor) saveVoice(p *Project, sc *Scene, wav []byte, hash, provider string) error {
 	name, err := e.Store.SaveAsset(wav, ".wav")
 	if err != nil {
 		return err
 	}
 	sc.AudioAsset, sc.AudioHash, sc.Status = name, hash, "voiced"
+	sc.Words = nil // timings belong to the previous audio
 	sc.DurationSec = audioDurationSec(e.Store.AssetPath(name), wav)
-	e.log(p, sc.ID, "voice", "generated", fmt.Sprintf("%.2fs", sc.DurationSec))
+	e.log(p, sc.ID, "voice", "generated", fmt.Sprintf("%s %.2fs", provider, sc.DurationSec))
 	return nil
 }
 

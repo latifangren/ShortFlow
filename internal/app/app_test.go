@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -244,5 +246,26 @@ func TestSanitizeWords(t *testing.T) {
 	out := SanitizeWords(in, 3.0)
 	if len(out) != 3 || out[0].Word != "satu" || out[1].Word != "dua" || out[2].End != 3.0 {
 		t.Fatalf("sanitize salah: %+v", out)
+	}
+}
+
+func TestMagpieProviderAndCap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/audio/speech" || r.Header.Get("Authorization") == "" {
+			t.Errorf("request salah: %s", r.URL.Path)
+		}
+		_, _ = w.Write(silentWAV(0.5))
+	}))
+	defer srv.Close()
+	p := &MagpieProvider{BaseURL: srv.URL, Key: "k", Model: "m", Voice: "v",
+		Client: srv.Client(), USDPer1KChars: 10, CapUSD: 0.001}
+	sc := Scene{Text: strings.Repeat("a", 200)} // estimasi $0.002 > cap
+	if _, err := p.Speak(sc); err == nil {
+		t.Fatal("cap biaya tidak menahan")
+	}
+	p.CapUSD = 1
+	wav, err := p.Speak(Scene{Text: "halo"})
+	if err != nil || string(wav[:4]) != "RIFF" {
+		t.Fatalf("speak gagal: %v", err)
 	}
 }
