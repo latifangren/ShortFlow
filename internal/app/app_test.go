@@ -5,6 +5,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -176,5 +181,53 @@ func TestRemotionPackReady(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("remotion renderer pack tidak ditemukan")
+	}
+}
+
+// Remotion output used to land ~8 LUFS quieter than render2d because only
+// render2d loudnorms. normalizeLoudness must bring a quiet file to target
+// and leave a file without audio untouched.
+func TestNormalizeLoudness(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg tidak ada")
+	}
+	dir := t.TempDir()
+	quiet := filepath.Join(dir, "quiet.mp4")
+	if b, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=black:s=64x64:r=10:d=3",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+		"-af", "volume=-25dB", "-c:v", "libx264", "-c:a", "aac",
+		"-shortest", quiet).CombinedOutput(); err != nil {
+		t.Fatalf("buat file uji: %v: %s", err, b)
+	}
+	if err := normalizeLoudness(quiet); err != nil {
+		t.Fatalf("normalizeLoudness: %v", err)
+	}
+	loud, _ := exec.Command("ffmpeg", "-i", quiet,
+		"-af", "loudnorm=print_format=json", "-f", "null", "-").CombinedOutput()
+	var inputI float64
+	for _, line := range strings.Split(string(loud), "\n") {
+		if strings.Contains(line, `"input_i"`) {
+			v := strings.Trim(strings.SplitN(line, ":", 2)[1], ` ",`)
+			inputI, _ = strconv.ParseFloat(v, 64)
+		}
+	}
+	if inputI < -18 || inputI > -12 {
+		t.Fatalf("loudness sesudah normalize %.2f LUFS, mau sekitar -15", inputI)
+	}
+
+	silent := filepath.Join(dir, "silent.mp4")
+	if b, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=black:s=64x64:r=10:d=1",
+		"-c:v", "libx264", silent).CombinedOutput(); err != nil {
+		t.Fatalf("buat file tanpa audio: %v: %s", err, b)
+	}
+	before, _ := os.Stat(silent)
+	if err := normalizeLoudness(silent); err != nil {
+		t.Fatalf("normalizeLoudness tanpa audio: %v", err)
+	}
+	after, _ := os.Stat(silent)
+	if before.Size() != after.Size() {
+		t.Fatal("file tanpa audio ikut diubah")
 	}
 }

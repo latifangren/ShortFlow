@@ -231,8 +231,43 @@ func (e *Executor) render(p *Project) error {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("render worker (%s): %v: %s", p.Settings.Renderer, err, truncate(string(b), 500))
 	}
+	// render2d already loudnorms while muxing; the Remotion worker does
+	// not, so its output lands ~8 LUFS quieter. Normalize here to the
+	// same target. A failure keeps the original render instead of
+	// throwing away minutes of work.
+	if p.Settings.Renderer == "remotion" {
+		if err := normalizeLoudness(out); err != nil {
+			e.log(p, "", "loudnorm", "failed", err.Error())
+		} else {
+			e.log(p, "", "loudnorm", "generated", "I=-15 TP=-1")
+		}
+	}
 	p.VideoPath = out
 	return nil
+}
+
+// normalizeLoudness rewrites the audio track of an MP4 to the ShortFlow
+// loudness target (same parameters render2d uses), copying video as-is.
+// Files without an audio stream are left untouched.
+func normalizeLoudness(path string) error {
+	probe, err := exec.Command("ffprobe", "-v", "error",
+		"-select_streams", "a", "-show_entries", "stream=index",
+		"-of", "csv=p=0", path).Output()
+	if err != nil {
+		return fmt.Errorf("ffprobe audio: %v", err)
+	}
+	if strings.TrimSpace(string(probe)) == "" {
+		return nil
+	}
+	tmp := path + ".loudnorm.mp4"
+	defer os.Remove(tmp)
+	if b, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-i", path, "-map", "0:v", "-map", "0:a",
+		"-c:v", "copy", "-af", "loudnorm=I=-15:TP=-1",
+		"-c:a", "aac", "-b:a", "192k", tmp).CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg loudnorm: %v: %s", err, truncate(string(b), 300))
+	}
+	return os.Rename(tmp, path)
 }
 
 func (e *Executor) qc(p *Project) string {
