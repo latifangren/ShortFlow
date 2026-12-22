@@ -62,13 +62,21 @@ Pekerjaan:
 7. Pengaturan provider: tambah API key (tersimpan terenkripsi lokal),
    pilih model, estimasi biaya sebelum run, batas biaya per run.
 
-Kriteria keluar:
+Kriteria keluar (terverifikasi 2026-12-22 via API/server lokal):
 
-- [ ] Pengguna menyusun graph sendiri dari node kosong sampai render.
-- [ ] Template bawaan menghasilkan video tanpa menyentuh canvas.
-- [ ] Gate bekerja: graph berhenti, edit manual dihormati, generate
-      ulang hanya menyentuh scene yang dipilih.
-- [ ] Workflow diekspor, diimpor di project baru, jalan identik.
+- [x] Pengguna menyusun graph sendiri dari node kosong sampai render
+      (uji `topic>voice>render>qc`, plus tolak siklus HTTP 400).
+- [x] Template bawaan menghasilkan video tanpa menyentuh canvas
+      (`06-editorial` diterapkan lalu di-run setelah gate disetujui).
+- [x] Gate bekerja: graph berhenti, edit manual dihormati, generate
+      ulang hanya menyentuh scene yang dipilih (`sc_01`/`sc_03` cached,
+      `sc_02` regenerated).
+- [x] Workflow diekspor, diimpor di project baru, jalan identik
+      (JSON graph & urutan topologis identik).
+
+Catatan: beberapa butir pekerjaan tambahan di Fase 1 (SSE live, batal
+run, penyimpanan API key terenkripsi di UI) belum dikerjakan dan tidak
+diklaim selesai.
 
 ## Fase 2 — Visual AI dan style pack
 
