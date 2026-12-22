@@ -381,7 +381,7 @@ func (e *Executor) visuals(p *Project) {
 		if sc.VisualPrompt == "" || strings.HasPrefix(sc.ImageHash, "bridge:") {
 			continue
 		}
-		hash := Hash("image", envOr("MAGPIE_IMAGE_MODEL", "gemini-2.5-flash-image"), sc.VisualPrompt)
+		hash := Hash("image", envOr("MAGPIE_IMAGE_MODEL", defaultMagpieImageModel), sc.VisualPrompt)
 		if sc.ImageHash == hash && sc.ImageAsset != "" {
 			if _, err := os.Stat(e.Store.AssetPath(sc.ImageAsset)); err == nil {
 				e.log(p, sc.ID, "visual", "cached", sc.VisualPrompt)

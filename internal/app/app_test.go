@@ -2,7 +2,9 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -267,6 +269,88 @@ func TestMagpieProviderAndCap(t *testing.T) {
 	wav, err := p.Speak(Scene{Text: "halo"})
 	if err != nil || string(wav[:4]) != "RIFF" {
 		t.Fatalf("speak gagal: %v", err)
+	}
+}
+
+func TestMagpieGeminiTTSMultiChunkAndNoKey(t *testing.T) {
+	if !isLocalURL("http://127.0.0.1:3425/v1") || !isLocalURL("http://localhost:3425/v1") || !isLocalURL("http://[::1]:3425/v1") {
+		t.Fatal("isLocalURL harus true untuk loopback")
+	}
+	if isLocalURL("https://magpie.raevtar.dev/v1") {
+		t.Fatal("isLocalURL harus false untuk host remote")
+	}
+	localNoKey := &MagpieProvider{BaseURL: "http://127.0.0.1:3425/v1"}
+	if !localNoKey.Available() {
+		t.Fatal("Magpie lokal harus Available tanpa API key")
+	}
+	remoteNoKey := &MagpieProvider{BaseURL: "https://magpie.raevtar.dev/v1"}
+	if remoteNoKey.Available() {
+		t.Fatal("Magpie remote tanpa API key tidak boleh Available")
+	}
+
+	// 2 chunks * 0.1s PCM @ 24kHz mono 16-bit = 4800 bytes per chunk, 0.2s total.
+	chunk := make([]byte, 4800)
+	b64 := base64.StdEncoding.EncodeToString(chunk)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1beta/models/ai-studio/gemini-3.8-flash-tts:generateContent":
+			if auth := r.Header.Get("Authorization"); auth != "" {
+				t.Errorf("tidak boleh kirim Authorization saat Key kosong, dapat %q", auth)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"candidates": []any{
+					map[string]any{
+						"content": map[string]any{
+							"parts": []any{
+								map[string]any{
+									"text": "[media](data:audio/l16; rate=24000; channels=1;base64," + b64 + ")" +
+										"[media](data:audio/l16; rate=24000; channels=1;base64," + b64 + ")",
+								},
+							},
+						},
+					},
+				},
+			})
+		case "/v1/images/generations":
+			if auth := r.Header.Get("Authorization"); auth != "" {
+				t.Errorf("gambar lokal tidak boleh kirim Authorization saat Key kosong")
+			}
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["model"] != defaultMagpieImageModel || body["size"] != defaultMagpieImageSize {
+				t.Errorf("payload gambar salah: %+v", body)
+			}
+			jpegStub := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []any{map[string]any{"b64_json": base64.StdEncoding.EncodeToString(jpegStub)}},
+			})
+		default:
+			t.Errorf("path tak terduga: %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+
+	p := &MagpieProvider{
+		BaseURL: srv.URL + "/v1",
+		Model:   defaultMagpieTTSModel,
+		Voice:   "Puck",
+		TTSMode: "gemini",
+		Client:  srv.Client(),
+	}
+	wav, err := p.Speak(Scene{Text: "tes dua chunk"})
+	if err != nil {
+		t.Fatalf("Speak native gemini gagal: %v", err)
+	}
+	if string(wav[:4]) != "RIFF" {
+		t.Fatal("output bukan WAV")
+	}
+	if got := wavSeconds(wav); math.Abs(got-0.2) > 0.01 {
+		t.Fatalf("durasi WAV gabungan salah: %.3fs, mau 0.200s", got)
+	}
+	img, err := p.Image("kota malam neon")
+	if err != nil || len(img) < 3 || img[0] != 0xff || img[1] != 0xd8 {
+		t.Fatalf("Image Nano Banana gagal: err=%v len=%d", err, len(img))
 	}
 }
 
