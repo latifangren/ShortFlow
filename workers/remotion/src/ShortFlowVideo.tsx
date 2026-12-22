@@ -156,10 +156,20 @@ const SceneSlide: React.FC<{
 
   const words = scene.text.trim().split(/\s+/).filter(Boolean);
   const totalWords = Math.max(1, words.length);
-  const activeGlobalWord = Math.min(
+  // Real word timings win over linear interpolation when present.
+  const timedWords = scene.words && scene.words.length > 0 ? scene.words : null;
+  let activeGlobalWord = Math.min(
     totalWords - 1,
     Math.floor(speakProgress * totalWords)
   );
+  if (timedWords) {
+    const t = frame / fps;
+    let idx = 0;
+    for (let i = 0; i < timedWords.length; i++) {
+      if (timedWords[i].start <= t) idx = i;
+    }
+    activeGlobalWord = Math.min(totalWords - 1, idx);
+  }
 
   // Determine which chunk contains activeGlobalWord.
   let running = 0;

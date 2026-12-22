@@ -9,16 +9,26 @@ type Emotion struct {
 	PauseAfterMs int      `json:"pauseAfterMs"`
 }
 
+// WordTiming is one spoken word with its real start/end in the scene
+// audio, from faster-whisper or supplied by an agent. Empty means the
+// renderer falls back to linear interpolation.
+type WordTiming struct {
+	Word  string  `json:"word"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+}
+
 type Scene struct {
-	ID           string  `json:"id"`
-	Index        int     `json:"index"`
-	Text         string  `json:"text"`
-	Emotion      Emotion `json:"emotion"`
-	VisualPrompt string  `json:"visualPrompt,omitempty"`
-	AudioAsset   string  `json:"audioAsset,omitempty"`
-	AudioHash    string  `json:"audioHash,omitempty"`
-	DurationSec  float64 `json:"durationSec,omitempty"`
-	Status       string  `json:"status"` // idle|voiced|cached|failed
+	ID           string       `json:"id"`
+	Index        int          `json:"index"`
+	Text         string       `json:"text"`
+	Emotion      Emotion      `json:"emotion"`
+	VisualPrompt string       `json:"visualPrompt,omitempty"`
+	AudioAsset   string       `json:"audioAsset,omitempty"`
+	AudioHash    string       `json:"audioHash,omitempty"`
+	DurationSec  float64      `json:"durationSec,omitempty"`
+	Status       string       `json:"status"` // idle|voiced|cached|failed
+	Words        []WordTiming `json:"words,omitempty"`
 }
 
 type RunLog struct {

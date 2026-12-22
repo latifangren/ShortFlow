@@ -94,6 +94,16 @@ func (m *MCP) tools() []map[string]any {
 			map[string]any{"projectId": strProp("id"), "sceneId": strProp("sc_01"),
 				"wavBase64": strProp("isi WAV ter-encode base64")},
 			"projectId", "sceneId", "wavBase64"),
+		tool("set_words", "Isi timestamp per kata satu scene (highlight caption mengikuti pengucapan)",
+			map[string]any{"projectId": strProp("id"), "sceneId": strProp("sc_01"),
+				"words": map[string]any{"type": "array", "items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"word":  strProp("kata"),
+						"start": map[string]any{"type": "number"},
+						"end":   map[string]any{"type": "number"},
+					}, "required": []string{"word", "start", "end"}}}},
+			"projectId", "sceneId", "words"),
 		tool("run_project", "Render + QC project (gate harus disetujui bila ada)", pid, "projectId"),
 	}
 }
@@ -271,6 +281,26 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 				p.Scenes[i].AudioHash = "bridge:" + Hash(string(data))
 				p.Scenes[i].DurationSec = audioDurationSec(m.Store.AssetPath(asset), data)
 				p.Scenes[i].Status = "voiced"
+				if err := m.Store.SaveProject(p); err != nil {
+					return "", err
+				}
+				return out(p.Scenes[i])
+			}
+		}
+		return "", fmt.Errorf("scene tidak ada")
+	case "set_words":
+		p, err := m.project(get("projectId"))
+		if err != nil {
+			return "", err
+		}
+		raw, _ := json.Marshal(a["words"])
+		var words []WordTiming
+		if err := json.Unmarshal(raw, &words); err != nil {
+			return "", err
+		}
+		for i := range p.Scenes {
+			if p.Scenes[i].ID == get("sceneId") {
+				p.Scenes[i].Words = SanitizeWords(words, p.Scenes[i].DurationSec)
 				if err := m.Store.SaveProject(p); err != nil {
 					return "", err
 				}

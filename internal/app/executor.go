@@ -178,6 +178,7 @@ render:
 		e.log(p, "", "render", "info", "node render tidak ada di graph, dilewati")
 		return e.Store.SaveProject(p)
 	}
+	e.alignWords(p)
 	if err := e.render(p); err != nil {
 		e.log(p, "", "render", "failed", err.Error())
 		_ = e.Store.SaveProject(p)
@@ -190,13 +191,14 @@ render:
 }
 
 type renderScene struct {
-	ID       string  `json:"id,omitempty"`
-	Text     string  `json:"text"`
-	Emotion  string  `json:"emotion"`
-	Tempo    string  `json:"tempo,omitempty"`
-	Audio    string  `json:"audio"`
-	Duration float64 `json:"duration"`
-	PauseMs  int     `json:"pauseMs"`
+	ID       string       `json:"id,omitempty"`
+	Text     string       `json:"text"`
+	Emotion  string       `json:"emotion"`
+	Tempo    string       `json:"tempo,omitempty"`
+	Audio    string       `json:"audio"`
+	Duration float64      `json:"duration"`
+	PauseMs  int          `json:"pauseMs"`
+	Words    []WordTiming `json:"words,omitempty"`
 }
 
 func (e *Executor) render(p *Project) error {
@@ -210,6 +212,7 @@ func (e *Executor) render(p *Project) error {
 			ID: sc.ID, Text: sc.Text, Emotion: sc.Emotion.Label, Tempo: sc.Emotion.Tempo,
 			Audio:    audio,
 			Duration: sc.DurationSec, PauseMs: sc.Emotion.PauseAfterMs,
+			Words: SanitizeWords(sc.Words, sc.DurationSec),
 		})
 	}
 	manifest := filepath.Join(e.Store.Root, "out", p.ID+"-manifest.json")
@@ -292,3 +295,61 @@ func (e *Executor) qc(p *Project) string {
 var _ = strconv.Itoa
 
 var ErrGatePending = errors.New("gate persetujuan belum disetujui")
+
+// SanitizeWords drops empty/negative timings, clamps to the scene
+// duration, and sorts by start. Renderers can trust the result.
+func SanitizeWords(words []WordTiming, duration float64) []WordTiming {
+	var out []WordTiming
+	for _, w := range words {
+		w.Word = strings.TrimSpace(w.Word)
+		if w.Word == "" || w.Start < 0 || w.End <= w.Start {
+			continue
+		}
+		if duration > 0 {
+			if w.Start >= duration {
+				continue
+			}
+			if w.End > duration {
+				w.End = duration
+			}
+		}
+		out = append(out, w)
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].Start < out[j-1].Start; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// alignWords fills per-word timings via the optional faster-whisper
+// worker when SHORTFLOW_WHISPER=1. Scenes that already carry words
+// (agent-supplied or cached from a previous run) are left alone, and
+// any failure only logs: captions fall back to linear interpolation.
+func (e *Executor) alignWords(p *Project) {
+	if os.Getenv("SHORTFLOW_WHISPER") != "1" {
+		return
+	}
+	script := filepath.Join(e.WorkDir, "workers", "whisper", "words.py")
+	for i := range p.Scenes {
+		sc := &p.Scenes[i]
+		if len(sc.Words) > 0 || sc.AudioAsset == "" {
+			continue
+		}
+		cmd := exec.Command("python3", script, e.Store.AssetPath(sc.AudioAsset))
+		cmd.Dir = e.WorkDir
+		b, err := cmd.Output()
+		if err != nil {
+			e.log(p, sc.ID, "words", "failed", "whisper: "+err.Error())
+			continue
+		}
+		var words []WordTiming
+		if err := json.Unmarshal(b, &words); err != nil {
+			e.log(p, sc.ID, "words", "failed", "whisper json: "+err.Error())
+			continue
+		}
+		sc.Words = SanitizeWords(words, sc.DurationSec)
+		e.log(p, sc.ID, "words", "generated", fmt.Sprintf("%d kata", len(sc.Words)))
+	}
+}

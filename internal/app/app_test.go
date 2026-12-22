@@ -231,3 +231,18 @@ func TestNormalizeLoudness(t *testing.T) {
 		t.Fatal("file tanpa audio ikut diubah")
 	}
 }
+
+func TestSanitizeWords(t *testing.T) {
+	in := []WordTiming{
+		{Word: "dua", Start: 1.0, End: 1.5},
+		{Word: "satu", Start: 0.1, End: 0.6},
+		{Word: " ", Start: 0.7, End: 0.9},
+		{Word: "negatif", Start: -1, End: 0.5},
+		{Word: "lewat", Start: 9.0, End: 9.5},
+		{Word: "potong", Start: 2.8, End: 4.0},
+	}
+	out := SanitizeWords(in, 3.0)
+	if len(out) != 3 || out[0].Word != "satu" || out[1].Word != "dua" || out[2].End != 3.0 {
+		t.Fatalf("sanitize salah: %+v", out)
+	}
+}

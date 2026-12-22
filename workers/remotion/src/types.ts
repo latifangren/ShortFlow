@@ -18,6 +18,8 @@ export type SceneInput = {
   audio?: string;
   duration: number;
   pauseMs?: number;
+  /** Real per-word timings from faster-whisper/agent; absent = linear. */
+  words?: { word: string; start: number; end: number }[];
 };
 
 export type ShortFlowSettings = {
