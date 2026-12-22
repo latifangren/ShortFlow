@@ -20,6 +20,8 @@ export type SceneInput = {
   pauseMs?: number;
   /** Real per-word timings from faster-whisper/agent; absent = linear. */
   words?: { word: string; start: number; end: number }[];
+  /** Scene image URL (AI-generated or uploaded); absent = plain card. */
+  imageSrc?: string;
 };
 
 export type ShortFlowSettings = {

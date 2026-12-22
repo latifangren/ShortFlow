@@ -3,6 +3,7 @@ import {
   AbsoluteFill,
   Audio,
   Easing,
+  Img,
   Sequence,
   interpolate,
   spring,
@@ -301,6 +302,20 @@ const SceneSlide: React.FC<{
             overflow: "hidden",
           }}
         >
+          {scene.imageSrc ? (
+            <>
+              <Img
+                src={scene.imageSrc}
+                style={{
+                  position: "absolute", inset: 0, width: "100%", height: "100%",
+                  objectFit: "cover", opacity: 0.55,
+                  transform: `scale(${interpolate(frame, [0, scene.durationInFrames], [1.05, 1.16])})`,
+                }}
+              />
+              <div style={{ position: "absolute", inset: 0,
+                background: "linear-gradient(180deg, rgba(10,14,24,0.35), rgba(10,14,24,0.82))" }} />
+            </>
+          ) : null}
           {/* Left vertical accent bar */}
           <div
             style={{

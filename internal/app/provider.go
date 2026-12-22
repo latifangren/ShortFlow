@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -109,6 +110,52 @@ func (p *MagpieProvider) Speak(sc Scene) ([]byte, error) {
 	}
 	p.SpentUSD += est
 	return data, nil
+}
+
+// Image generates one scene image via Magpie (Nano Banana pool).
+// Returns PNG/JPEG bytes. Same cost cap as voice, rate per image.
+func (p *MagpieProvider) Image(prompt string) ([]byte, error) {
+	rate, _ := strconv.ParseFloat(os.Getenv("MAGPIE_IMAGE_USD_PER_IMAGE"), 64)
+	if p.CapUSD > 0 && p.SpentUSD+rate > p.CapUSD {
+		return nil, fmt.Errorf("batas biaya tercapai untuk gambar")
+	}
+	model := envOr("MAGPIE_IMAGE_MODEL", "gemini-2.5-flash-image")
+	body, _ := json.Marshal(map[string]any{
+		"model": model, "prompt": prompt, "response_format": "b64_json",
+	})
+	req, err := http.NewRequest("POST",
+		strings.TrimRight(p.BaseURL, "/")+"/images/generations", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+p.Key)
+	resp, err := p.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("magpie image %d: %s", resp.StatusCode, truncate(string(data), 300))
+	}
+	var out struct {
+		Data []struct {
+			B64 string `json:"b64_json"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil || len(out.Data) == 0 {
+		return nil, fmt.Errorf("magpie image: respons tanpa data gambar")
+	}
+	img, err := base64.StdEncoding.DecodeString(out.Data[0].B64)
+	if err != nil {
+		return nil, err
+	}
+	p.SpentUSD += rate
+	return img, nil
 }
 
 // VoiceChain builds the provider order from SHORTFLOW_VOICE_TIERS

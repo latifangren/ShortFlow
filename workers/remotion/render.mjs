@@ -30,6 +30,8 @@ function contentTypeFor(filePath) {
   if (ext === ".mp3") return "audio/mpeg";
   if (ext === ".m4a" || ext === ".aac") return "audio/aac";
   if (ext === ".ogg") return "audio/ogg";
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
   return "application/octet-stream";
 }
 
@@ -77,11 +79,17 @@ async function main() {
       tempo: sc.tempo || "normal",
       duration: Number(sc.duration) || 0,
       pauseMs: Number.isFinite(Number(sc.pauseMs)) ? Number(sc.pauseMs) : 200,
+      words: Array.isArray(sc.words) ? sc.words : undefined,
     };
     if (sc.audio && fs.existsSync(sc.audio) && fs.statSync(sc.audio).isFile()) {
       const idx = audioFiles.length;
       audioFiles.push(path.resolve(sc.audio));
       next.audioSrc = `__AUDIO_${idx}__`;
+    }
+    if (sc.image && fs.existsSync(sc.image) && fs.statSync(sc.image).isFile()) {
+      const idx = audioFiles.length;
+      audioFiles.push(path.resolve(sc.image));
+      next.imageSrc = `__AUDIO_${idx}__`;
     }
     return next;
   });
@@ -91,11 +99,11 @@ async function main() {
 
   try {
     const resolvedScenes = scenes.map((sc) => {
-      if (sc.audioSrc && sc.audioSrc.startsWith("__AUDIO_")) {
-        const idx = sc.audioSrc.replace("__AUDIO_", "").replace("__", "");
-        return { ...sc, audioSrc: `http://127.0.0.1:${port}/${idx}` };
-      }
-      return sc;
+      const resolve = (v) =>
+        v && v.startsWith("__AUDIO_")
+          ? `http://127.0.0.1:${port}/${v.replace("__AUDIO_", "").replace("__", "")}`
+          : v;
+      return { ...sc, audioSrc: resolve(sc.audioSrc), imageSrc: resolve(sc.imageSrc) };
     });
 
     const inputProps = {

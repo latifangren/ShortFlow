@@ -29,6 +29,8 @@ type Scene struct {
 	DurationSec  float64      `json:"durationSec,omitempty"`
 	Status       string       `json:"status"` // idle|voiced|cached|failed
 	Words        []WordTiming `json:"words,omitempty"`
+	ImageAsset   string       `json:"imageAsset,omitempty"`
+	ImageHash    string       `json:"imageHash,omitempty"`
 }
 
 type RunLog struct {

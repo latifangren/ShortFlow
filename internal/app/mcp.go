@@ -76,8 +76,9 @@ func (m *MCP) tools() []map[string]any {
 				"scenes": map[string]any{"type": "array", "items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"text":    strProp("teks scene"),
-						"emotion": strProp("mocking|challenging|excited|warning|dismissive|serious"),
+						"text":         strProp("teks scene"),
+						"emotion":      strProp("mocking|challenging|excited|warning|dismissive|serious"),
+						"visualPrompt": strProp("prompt gambar scene (opsional)"),
 					}, "required": []string{"text"}}},
 				"stylePack":     strProp("id style pack"),
 				"characterPack": strProp("hoodie-2.5d|roblox-blocky|none"),
@@ -94,6 +95,10 @@ func (m *MCP) tools() []map[string]any {
 			map[string]any{"projectId": strProp("id"), "sceneId": strProp("sc_01"),
 				"wavBase64": strProp("isi WAV ter-encode base64")},
 			"projectId", "sceneId", "wavBase64"),
+		tool("upload_image", "Suplai gambar PNG/JPEG base64 untuk satu scene (bridge mode)",
+			map[string]any{"projectId": strProp("id"), "sceneId": strProp("sc_01"),
+				"imageBase64": strProp("isi gambar ter-encode base64")},
+			"projectId", "sceneId", "imageBase64"),
 		tool("set_words", "Isi timestamp per kata satu scene (highlight caption mengikuti pengucapan)",
 			map[string]any{"projectId": strProp("id"), "sceneId": strProp("sc_01"),
 				"words": map[string]any{"type": "array", "items": map[string]any{
@@ -174,8 +179,9 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 			CharacterPack string `json:"characterPack"`
 			Renderer      string `json:"renderer"`
 			Scenes        []struct {
-				Text    string `json:"text"`
-				Emotion string `json:"emotion"`
+				Text         string `json:"text"`
+				Emotion      string `json:"emotion"`
+				VisualPrompt string `json:"visualPrompt"`
 			} `json:"scenes"`
 		}
 		if err := json.Unmarshal(raw, &in); err != nil {
@@ -202,8 +208,9 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 			}
 			p.Scenes = append(p.Scenes, Scene{
 				ID: fmt.Sprintf("sc_%02d", i+1), Index: i, Text: s.Text,
-				Emotion: Emotion{Label: emo, Tempo: "fast", PauseAfterMs: 220},
-				Status:  "idle",
+				Emotion:      Emotion{Label: emo, Tempo: "fast", PauseAfterMs: 220},
+				VisualPrompt: s.VisualPrompt,
+				Status:       "idle",
 			})
 		}
 		if err := m.Store.SaveProject(p); err != nil {
@@ -281,6 +288,36 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 				p.Scenes[i].AudioHash = "bridge:" + Hash(string(data))
 				p.Scenes[i].DurationSec = audioDurationSec(m.Store.AssetPath(asset), data)
 				p.Scenes[i].Status = "voiced"
+				if err := m.Store.SaveProject(p); err != nil {
+					return "", err
+				}
+				return out(p.Scenes[i])
+			}
+		}
+		return "", fmt.Errorf("scene tidak ada")
+	case "upload_image":
+		p, err := m.project(get("projectId"))
+		if err != nil {
+			return "", err
+		}
+		data, err := base64.StdEncoding.DecodeString(get("imageBase64"))
+		if err != nil {
+			return "", err
+		}
+		ext := ".png"
+		if len(data) > 2 && data[0] == 0xFF && data[1] == 0xD8 {
+			ext = ".jpg"
+		} else if len(data) < 8 || string(data[1:4]) != "PNG" {
+			return "", fmt.Errorf("gambar harus PNG atau JPEG")
+		}
+		for i := range p.Scenes {
+			if p.Scenes[i].ID == get("sceneId") {
+				asset, err := m.Store.SaveAsset(data, ext)
+				if err != nil {
+					return "", err
+				}
+				p.Scenes[i].ImageAsset = asset
+				p.Scenes[i].ImageHash = "bridge:" + Hash(string(data))
 				if err := m.Store.SaveProject(p); err != nil {
 					return "", err
 				}

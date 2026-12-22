@@ -185,6 +185,7 @@ render:
 		e.log(p, "", "render", "info", "node render tidak ada di graph, dilewati")
 		return e.Store.SaveProject(p)
 	}
+	e.visuals(p)
 	e.alignWords(p)
 	if err := e.render(p); err != nil {
 		e.log(p, "", "render", "failed", err.Error())
@@ -206,6 +207,7 @@ type renderScene struct {
 	Duration float64      `json:"duration"`
 	PauseMs  int          `json:"pauseMs"`
 	Words    []WordTiming `json:"words,omitempty"`
+	Image    string       `json:"image,omitempty"`
 }
 
 func (e *Executor) render(p *Project) error {
@@ -215,11 +217,15 @@ func (e *Executor) render(p *Project) error {
 		if sc.AudioAsset != "" {
 			audio = e.Store.AssetPath(sc.AudioAsset)
 		}
+		image := ""
+		if sc.ImageAsset != "" {
+			image = e.Store.AssetPath(sc.ImageAsset)
+		}
 		scenes = append(scenes, renderScene{
 			ID: sc.ID, Text: sc.Text, Emotion: sc.Emotion.Label, Tempo: sc.Emotion.Tempo,
 			Audio:    audio,
 			Duration: sc.DurationSec, PauseMs: sc.Emotion.PauseAfterMs,
-			Words: SanitizeWords(sc.Words, sc.DurationSec),
+			Words: SanitizeWords(sc.Words, sc.DurationSec), Image: image,
 		})
 	}
 	manifest := filepath.Join(e.Store.Root, "out", p.ID+"-manifest.json")
@@ -358,5 +364,45 @@ func (e *Executor) alignWords(p *Project) {
 		}
 		sc.Words = SanitizeWords(words, sc.DurationSec)
 		e.log(p, sc.ID, "words", "generated", fmt.Sprintf("%d kata", len(sc.Words)))
+	}
+}
+
+// visuals fills scene images: bridge/uploaded images are kept, scenes
+// with a visualPrompt generate via Magpie when available, cached by
+// prompt+model so re-renders never pay twice. Failure only logs; the
+// template renders fine without an image.
+func (e *Executor) visuals(p *Project) {
+	magpie := NewMagpie()
+	for i := range p.Scenes {
+		sc := &p.Scenes[i]
+		if sc.VisualPrompt == "" || strings.HasPrefix(sc.ImageHash, "bridge:") {
+			continue
+		}
+		hash := Hash("image", envOr("MAGPIE_IMAGE_MODEL", "gemini-2.5-flash-image"), sc.VisualPrompt)
+		if sc.ImageHash == hash && sc.ImageAsset != "" {
+			if _, err := os.Stat(e.Store.AssetPath(sc.ImageAsset)); err == nil {
+				e.log(p, sc.ID, "visual", "cached", sc.VisualPrompt)
+				continue
+			}
+		}
+		if !magpie.Available() {
+			continue
+		}
+		img, err := magpie.Image(sc.VisualPrompt)
+		if err != nil {
+			e.log(p, sc.ID, "visual", "failed", err.Error())
+			continue
+		}
+		ext := ".png"
+		if len(img) > 2 && img[0] == 0xFF && img[1] == 0xD8 {
+			ext = ".jpg"
+		}
+		name, err := e.Store.SaveAsset(img, ext)
+		if err != nil {
+			e.log(p, sc.ID, "visual", "failed", err.Error())
+			continue
+		}
+		sc.ImageAsset, sc.ImageHash = name, hash
+		e.log(p, sc.ID, "visual", "generated", sc.VisualPrompt)
 	}
 }
