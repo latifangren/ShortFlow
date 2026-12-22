@@ -13,9 +13,14 @@ type Pack struct {
 }
 
 type Settings struct {
-	StylePack     string `json:"stylePack,omitempty"`
-	CharacterPack string `json:"characterPack,omitempty"`
-	Renderer      string `json:"renderer,omitempty"`
+	StylePack     string  `json:"stylePack,omitempty"`
+	CharacterPack string  `json:"characterPack,omitempty"`
+	Renderer      string  `json:"renderer,omitempty"`
+	BGMAsset      string  `json:"bgmAsset,omitempty"`
+	BGMVolume     float64 `json:"bgmVolume,omitempty"`
+	DuckEnabled   *bool   `json:"duckEnabled,omitempty"`
+	DuckRatio     float64 `json:"duckRatio,omitempty"`
+	SFXVolume     float64 `json:"sfxVolume,omitempty"`
 }
 
 func DefaultSettings() Settings {

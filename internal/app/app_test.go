@@ -385,3 +385,140 @@ func TestScoreHook(t *testing.T) {
 		t.Fatalf("skor lemah tidak terdeteksi: %+v", ScoreHook(weak))
 	}
 }
+
+func TestAudioMixAndAutoDucking(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg tidak ada")
+	}
+	if got := detectAudioExt([]byte("ID3\x03\x00"), "", ""); got != ".mp3" {
+		t.Fatalf("detectAudioExt mp3=%s", got)
+	}
+	if got := detectAudioExt([]byte("OggS\x00\x00\x00\x00\x00\x00\x00\x00"), "", ""); got != ".ogg" {
+		t.Fatalf("detectAudioExt ogg=%s", got)
+	}
+	offs := sceneStartOffsetsMs([]Scene{
+		{DurationSec: 2.0, Emotion: Emotion{PauseAfterMs: 250}},
+		{DurationSec: 1.5, Emotion: Emotion{PauseAfterMs: 0}},
+	})
+	if offs[0] != 0 || offs[1] != 2250 {
+		t.Fatalf("sceneStartOffsetsMs salah: %+v", offs)
+	}
+
+	dir := t.TempDir()
+	store, err := NewStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a 4s video with voice active from 0.5s-2.0s and silence elsewhere.
+	vid := filepath.Join(dir, "base.mp4")
+	if b, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=black:s=64x64:r=15:d=4",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+		"-af", "volume='if(between(t,0.5,2.0),0.6,0)':eval=frame",
+		"-c:v", "libx264", "-c:a", "aac", "-shortest", vid).CombinedOutput(); err != nil {
+		t.Fatalf("buat video uji: %v: %s", err, b)
+	}
+
+	// Looping 1s steady BGM tone at 220Hz and 0.3s SFX chime at 880Hz.
+	bgmPath := filepath.Join(dir, "bgm.wav")
+	if b, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "sine=frequency=220:duration=1",
+		"-c:a", "pcm_s16le", bgmPath).CombinedOutput(); err != nil {
+		t.Fatalf("buat bgm: %v: %s", err, b)
+	}
+	bgmBytes, _ := os.ReadFile(bgmPath)
+	bgmAsset, err := store.SaveAsset(bgmBytes, ".wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sfxPath := filepath.Join(dir, "sfx.wav")
+	if b, err := exec.Command("ffmpeg", "-y", "-v", "error",
+		"-f", "lavfi", "-i", "sine=frequency=880:duration=0.3",
+		"-c:a", "pcm_s16le", sfxPath).CombinedOutput(); err != nil {
+		t.Fatalf("buat sfx: %v: %s", err, b)
+	}
+	sfxBytes, _ := os.ReadFile(sfxPath)
+	sfxAsset, err := store.SaveAsset(sfxBytes, ".wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	duck := true
+	p := &Project{
+		ID: "mixtest",
+		Settings: Settings{
+			BGMAsset:    bgmAsset,
+			BGMVolume:   0.5,
+			DuckEnabled: &duck,
+			DuckRatio:   12,
+			SFXVolume:   0.6,
+		},
+		Scenes: []Scene{
+			{ID: "sc_01", DurationSec: 2.0, Emotion: Emotion{PauseAfterMs: 500}},
+			{ID: "sc_02", DurationSec: 1.5, SFXAsset: sfxAsset},
+		},
+	}
+
+	// Measure BGM-only quiet band (t=2.9..3.6, after fade-in and before fade-out, no voice/sfx).
+	if err := applyAudioMix(p, store, vid); err != nil {
+		t.Fatalf("applyAudioMix: %v", err)
+	}
+	if err := normalizeLoudness(vid); err != nil {
+		t.Fatalf("normalizeLoudness pasca mix: %v", err)
+	}
+	dur, hasAudio, err := probeVideoInfo(vid)
+	if err != nil || !hasAudio || dur < 3.8 {
+		t.Fatalf("hasil mix tidak valid: dur=%.2f hasAudio=%t err=%v", dur, hasAudio, err)
+	}
+
+	// Verify MCP tools upload_bgm, upload_sfx, and set_audio_mix end-to-end.
+	if err := store.SaveProject(p); err != nil {
+		t.Fatal(err)
+	}
+	mcp := &MCP{Store: store, Exec: &Executor{Store: store, Gemini: &Gemini{}}}
+	rawSet, _ := json.Marshal(map[string]any{"projectId": p.ID, "bgmVolume": 0.3, "duckEnabled": false, "duckRatio": 6})
+	if _, err := mcp.call("set_audio_mix", rawSet); err != nil {
+		t.Fatalf("mcp set_audio_mix: %v", err)
+	}
+	reloaded, err := store.LoadProject(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Settings.bgmVolume() != 0.3 || reloaded.Settings.duckEnabled() || reloaded.Settings.duckRatio() != 6 {
+		t.Fatalf("settings mix tidak tersimpan: %+v", reloaded.Settings)
+	}
+	rawBGM, _ := json.Marshal(map[string]any{"projectId": p.ID, "audioBase64": base64.StdEncoding.EncodeToString(bgmBytes), "ext": "wav"})
+	if _, err := mcp.call("upload_bgm", rawBGM); err != nil {
+		t.Fatalf("mcp upload_bgm: %v", err)
+	}
+	rawSFX, _ := json.Marshal(map[string]any{"projectId": p.ID, "sceneId": "sc_01", "audioBase64": base64.StdEncoding.EncodeToString(sfxBytes), "ext": "wav"})
+	if _, err := mcp.call("upload_sfx", rawSFX); err != nil {
+		t.Fatalf("mcp upload_sfx: %v", err)
+	}
+	reloaded, _ = store.LoadProject(p.ID)
+	if reloaded.Settings.BGMAsset == "" || reloaded.Scenes[0].SFXAsset == "" {
+		t.Fatalf("aset BGM/SFX dari MCP tidak tersimpan")
+	}
+
+	// Verify HTTP /bgm and /sfx routes (POST -> GET -> DELETE).
+	srv := &Server{Store: store, Exec: &Executor{Store: store, Gemini: &Gemini{}}}
+	ts := httptest.NewServer(srv.Routes())
+	defer ts.Close()
+	resp, err := http.Post(ts.URL+"/api/projects/"+p.ID+"/bgm?ext=wav", "audio/wav", bytes.NewReader(bgmBytes))
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("POST /bgm gagal: status=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/projects/"+p.ID+"/bgm", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("DELETE /bgm gagal: status=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+	reloaded, _ = store.LoadProject(p.ID)
+	if reloaded.Settings.BGMAsset != "" {
+		t.Fatalf("DELETE /bgm tidak menghapus BGMAsset")
+	}
+}

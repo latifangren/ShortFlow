@@ -110,6 +110,30 @@ func (m *MCP) tools() []map[string]any {
 					}, "required": []string{"word", "start", "end"}}}},
 			"projectId", "sceneId", "words"),
 		tool("score_hook", "Skor hook transparan naskah project sebelum render", pid, "projectId"),
+		tool("upload_bgm", "Unggah musik latar (BGM) base64 untuk project; otomatis di-duck saat vokal aktif",
+			map[string]any{
+				"projectId":   strProp("id project"),
+				"audioBase64": strProp("isi file audio WAV/MP3/M4A/OGG ter-encode base64"),
+				"ext":         strProp("ekstensi opsional: wav|mp3|m4a|ogg"),
+				"bgmVolume":   map[string]any{"type": "number", "description": "0..1 (default 0.25)"},
+				"duckEnabled": map[string]any{"type": "boolean", "description": "auto-duck saat vokal aktif (default true)"},
+			}, "projectId", "audioBase64"),
+		tool("upload_sfx", "Unggah efek suara (SFX) base64 yang diputar di awal satu scene",
+			map[string]any{
+				"projectId":   strProp("id project"),
+				"sceneId":     strProp("sc_01"),
+				"audioBase64": strProp("isi file audio WAV/MP3/M4A/OGG ter-encode base64"),
+				"ext":         strProp("ekstensi opsional: wav|mp3|m4a|ogg"),
+			}, "projectId", "sceneId", "audioBase64"),
+		tool("set_audio_mix", "Atur volume BGM/SFX dan auto-ducking project",
+			map[string]any{
+				"projectId":   strProp("id project"),
+				"bgmVolume":   map[string]any{"type": "number", "description": "0..1"},
+				"sfxVolume":   map[string]any{"type": "number", "description": "0..1"},
+				"duckEnabled": map[string]any{"type": "boolean"},
+				"duckRatio":   map[string]any{"type": "number", "description": "rasio kompresi sidechain 1..20 (default 8)"},
+				"clearBgm":    map[string]any{"type": "boolean"},
+			}, "projectId"),
 		tool("run_project", "Render + QC project (gate harus disetujui bila ada)", pid, "projectId"),
 	}
 }
@@ -352,6 +376,101 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		return out(ScoreHook(p.Scenes))
+	case "upload_bgm":
+		p, err := m.project(get("projectId"))
+		if err != nil {
+			return "", err
+		}
+		data, err := base64.StdEncoding.DecodeString(get("audioBase64"))
+		if err != nil || len(data) == 0 {
+			return "", fmt.Errorf("audioBase64 tidak valid")
+		}
+		ext := detectAudioExt(data, "", get("ext"))
+		asset, err := m.Store.SaveAsset(data, ext)
+		if err != nil {
+			return "", err
+		}
+		p.Settings.BGMAsset = asset
+		if v, ok := a["bgmVolume"].(float64); ok {
+			if v < 0 {
+				v = 0
+			} else if v > 1 {
+				v = 1
+			}
+			p.Settings.BGMVolume = v
+		} else if p.Settings.BGMVolume <= 0 {
+			p.Settings.BGMVolume = defaultBGMVolume
+		}
+		if d, ok := a["duckEnabled"].(bool); ok {
+			p.Settings.DuckEnabled = &d
+		}
+		if err := m.Store.SaveProject(p); err != nil {
+			return "", err
+		}
+		return out(p.Settings)
+	case "upload_sfx":
+		p, err := m.project(get("projectId"))
+		if err != nil {
+			return "", err
+		}
+		data, err := base64.StdEncoding.DecodeString(get("audioBase64"))
+		if err != nil || len(data) == 0 {
+			return "", fmt.Errorf("audioBase64 tidak valid")
+		}
+		ext := detectAudioExt(data, "", get("ext"))
+		for i := range p.Scenes {
+			if p.Scenes[i].ID == get("sceneId") {
+				asset, err := m.Store.SaveAsset(data, ext)
+				if err != nil {
+					return "", err
+				}
+				p.Scenes[i].SFXAsset = asset
+				if err := m.Store.SaveProject(p); err != nil {
+					return "", err
+				}
+				return out(p.Scenes[i])
+			}
+		}
+		return "", fmt.Errorf("scene tidak ada")
+	case "set_audio_mix":
+		p, err := m.project(get("projectId"))
+		if err != nil {
+			return "", err
+		}
+		if v, ok := a["bgmVolume"].(float64); ok {
+			if v < 0 {
+				v = 0
+			} else if v > 1 {
+				v = 1
+			}
+			p.Settings.BGMVolume = v
+		}
+		if v, ok := a["sfxVolume"].(float64); ok {
+			if v < 0 {
+				v = 0
+			} else if v > 1 {
+				v = 1
+			}
+			p.Settings.SFXVolume = v
+		}
+		if d, ok := a["duckEnabled"].(bool); ok {
+			p.Settings.DuckEnabled = &d
+		}
+		if r, ok := a["duckRatio"].(float64); ok {
+			if r < 1 {
+				r = 1
+			} else if r > 20 {
+				r = 20
+			}
+			p.Settings.DuckRatio = r
+		}
+		if c, ok := a["clearBgm"].(bool); ok && c {
+			p.Settings.BGMAsset = ""
+		}
+		if err := m.Store.SaveProject(p); err != nil {
+			return "", err
+		}
+		return out(p.Settings)
 	case "run_project":
 		p, err := m.project(get("projectId"))
 		if err != nil {

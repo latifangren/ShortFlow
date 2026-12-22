@@ -24,7 +24,16 @@ type Project = {
   videoPath?: string;
   updatedAt?: string;
   logs?: Log[];
-  settings?: { stylePack?: string; characterPack?: string; renderer?: string };
+  settings?: {
+    stylePack?: string;
+    characterPack?: string;
+    renderer?: string;
+    bgmAsset?: string;
+    bgmVolume?: number;
+    duckEnabled?: boolean;
+    duckRatio?: number;
+    sfxVolume?: number;
+  };
 };
 type Scene = {
   id: string;
@@ -32,6 +41,7 @@ type Scene = {
   status: string;
   audioAsset?: string;
   durationSec?: number;
+  sfxAsset?: string;
   emotion: Emotion;
 };
 type Log = { step: string; sceneId?: string; result: string; detail?: string };
@@ -230,7 +240,7 @@ function App() {
                         title={sc.text}>
                         {track === "shot" ? `S${i+1} ${sc.emotion.label}`
                           : track === "caption" ? sc.text
-                          : `${sc.status} ${(sc.durationSec||0).toFixed(1)}s`}
+                          : `${sc.sfxAsset ? "♪ " : ""}${sc.status} ${(sc.durationSec||0).toFixed(1)}s`}
                       </button>))}
                   </div>
                 </div>))}
@@ -261,6 +271,126 @@ function App() {
               await api("PUT", `/api/projects/${pid}`, { scenes: project.scenes });
               setMsg("scene tersimpan — Run untuk render ulang (cache per scene)");
             }}>Simpan scene</button>
+            <div className="wbmix">
+              <h4>Audio Mix (BGM / SFX)</h4>
+              <div className="wbmix-row">
+                <label className="filebtn">
+                  {project.settings?.bgmAsset ? "Ganti BGM" : "Upload BGM"}
+                  <input type="file" accept="audio/*" hidden onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      const ext = file.name.split(".").pop() || "wav";
+                      const r = await fetch(`/api/projects/${pid}/bgm?ext=${encodeURIComponent(ext)}`, {
+                        method: "POST",
+                        headers: { "Content-Type": file.type || "application/octet-stream" },
+                        body: await file.arrayBuffer(),
+                      });
+                      const j = await r.json();
+                      if (!r.ok) throw new Error(j.error || r.statusText);
+                      setProject({ ...project, settings: j });
+                      setMsg(`BGM diunggah (${file.name})`);
+                    } catch (err) { setMsg(String((err as Error).message)); }
+                  }} />
+                </label>
+                {project.settings?.bgmAsset && (
+                  <button onClick={async () => {
+                    try {
+                      const settings = await api<Project["settings"]>("DELETE", `/api/projects/${pid}/bgm`);
+                      setProject({ ...project, settings });
+                      setMsg("BGM dihapus");
+                    } catch (err) { setMsg(String((err as Error).message)); }
+                  }}>Hapus</button>
+                )}
+              </div>
+              <small className="wbmix-hint">
+                {project.settings?.bgmAsset ? `BGM aktif: ${project.settings.bgmAsset.slice(0, 12)}…` : "Belum ada BGM (opsional)"}
+              </small>
+              <label>
+                Volume BGM: {Math.round(((project.settings?.bgmVolume ?? 0.25) * 100))}%
+                <input type="range" min={0} max={100} step={1}
+                  value={Math.round(((project.settings?.bgmVolume ?? 0.25) * 100))}
+                  onChange={(e) => setProject({
+                    ...project,
+                    settings: { ...project.settings, bgmVolume: Number(e.target.value) / 100 },
+                  })} />
+              </label>
+              <label className="wbmix-check">
+                <input type="checkbox"
+                  checked={project.settings?.duckEnabled !== false}
+                  onChange={(e) => setProject({
+                    ...project,
+                    settings: { ...project.settings, duckEnabled: e.target.checked },
+                  })} />
+                Auto-duck BGM saat vokal aktif
+              </label>
+              <label>
+                Volume SFX: {Math.round(((project.settings?.sfxVolume ?? 0.55) * 100))}%
+                <input type="range" min={0} max={100} step={1}
+                  value={Math.round(((project.settings?.sfxVolume ?? 0.55) * 100))}
+                  onChange={(e) => setProject({
+                    ...project,
+                    settings: { ...project.settings, sfxVolume: Number(e.target.value) / 100 },
+                  })} />
+              </label>
+              <button onClick={async () => {
+                try {
+                  const s = project.settings || {};
+                  const settings = await api<Project["settings"]>("POST", `/api/projects/${pid}/settings`, {
+                    bgmVolume: s.bgmVolume ?? 0.25,
+                    sfxVolume: s.sfxVolume ?? 0.55,
+                    duckEnabled: s.duckEnabled !== false,
+                    duckRatio: s.duckRatio ?? 8,
+                  });
+                  setProject({ ...project, settings });
+                  setMsg("pengaturan audio mix tersimpan");
+                } catch (err) { setMsg(String((err as Error).message)); }
+              }}>Simpan mix</button>
+              <div className="wbmix-row">
+                <label className="filebtn">
+                  {project.scenes[sel]?.sfxAsset ? `Ganti SFX S${sel+1}` : `Upload SFX S${sel+1}`}
+                  <input type="file" accept="audio/*" hidden onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    const sc = project.scenes[sel];
+                    e.target.value = "";
+                    if (!file || !sc) return;
+                    try {
+                      const ext = file.name.split(".").pop() || "wav";
+                      const r = await fetch(`/api/projects/${pid}/sfx/${sc.id}?ext=${encodeURIComponent(ext)}`, {
+                        method: "POST",
+                        headers: { "Content-Type": file.type || "application/octet-stream" },
+                        body: await file.arrayBuffer(),
+                      });
+                      const updated = await r.json();
+                      if (!r.ok) throw new Error(updated.error || r.statusText);
+                      setProject({
+                        ...project,
+                        scenes: project.scenes.map((x, i) => i === sel ? updated : x),
+                      });
+                      setMsg(`SFX scene ${sel+1} diunggah (${file.name})`);
+                    } catch (err) { setMsg(String((err as Error).message)); }
+                  }} />
+                </label>
+                {project.scenes[sel]?.sfxAsset && (
+                  <button onClick={async () => {
+                    const sc = project.scenes[sel];
+                    if (!sc) return;
+                    try {
+                      const updated = await api<Scene>("DELETE", `/api/projects/${pid}/sfx/${sc.id}`);
+                      setProject({
+                        ...project,
+                        scenes: project.scenes.map((x, i) => i === sel ? updated : x),
+                      });
+                      setMsg(`SFX scene ${sel+1} dihapus`);
+                    } catch (err) { setMsg(String((err as Error).message)); }
+                  }}>Hapus</button>
+                )}
+              </div>
+              <small className="wbmix-hint">
+                {project.scenes[sel]?.sfxAsset ? `SFX aktif: ${project.scenes[sel].sfxAsset!.slice(0, 12)}…` : "Tanpa SFX di scene ini"}
+              </small>
+            </div>
             <div className="log">{(project.logs || []).slice(-8)
               .map((l) => `${l.step} ${l.sceneId || ""} ${l.result}`).join("\n")}</div>
           </aside>

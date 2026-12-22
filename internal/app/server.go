@@ -139,7 +139,15 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	}
 	switch parts[1] {
 	case "settings":
-		var body Settings
+		var body struct {
+			StylePack     string   `json:"stylePack"`
+			CharacterPack string   `json:"characterPack"`
+			Renderer      string   `json:"renderer"`
+			BGMVolume     *float64 `json:"bgmVolume"`
+			DuckEnabled   *bool    `json:"duckEnabled"`
+			DuckRatio     *float64 `json:"duckRatio"`
+			SFXVolume     *float64 `json:"sfxVolume"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
@@ -158,6 +166,37 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Renderer != "" {
 			p.Settings.Renderer = body.Renderer
+		}
+		if body.BGMVolume != nil {
+			v := *body.BGMVolume
+			if v < 0 {
+				v = 0
+			} else if v > 1 {
+				v = 1
+			}
+			p.Settings.BGMVolume = v
+		}
+		if body.DuckEnabled != nil {
+			v := *body.DuckEnabled
+			p.Settings.DuckEnabled = &v
+		}
+		if body.DuckRatio != nil {
+			v := *body.DuckRatio
+			if v < 1 {
+				v = 1
+			} else if v > 20 {
+				v = 20
+			}
+			p.Settings.DuckRatio = v
+		}
+		if body.SFXVolume != nil {
+			v := *body.SFXVolume
+			if v < 0 {
+				v = 0
+			} else if v > 1 {
+				v = 1
+			}
+			p.Settings.SFXVolume = v
 		}
 		_ = s.Store.SaveProject(p)
 		writeJSON(w, 200, p.Settings)
@@ -264,6 +303,85 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, 404, map[string]string{"error": "audio tidak ada"})
+	case "bgm":
+		switch r.Method {
+		case http.MethodPost:
+			data, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+			if err != nil || len(data) == 0 {
+				writeJSON(w, 400, map[string]string{"error": "audio BGM kosong"})
+				return
+			}
+			ext := detectAudioExt(data, r.Header.Get("Content-Type"), r.URL.Query().Get("ext"))
+			name, err := s.Store.SaveAsset(data, ext)
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			p.Settings.BGMAsset = name
+			if p.Settings.BGMVolume <= 0 {
+				p.Settings.BGMVolume = defaultBGMVolume
+			}
+			s.Exec.log(p, "", "audio_mix", "info", "BGM diunggah: "+name)
+			_ = s.Store.SaveProject(p)
+			writeJSON(w, 200, p.Settings)
+		case http.MethodDelete:
+			p.Settings.BGMAsset = ""
+			_ = s.Store.SaveProject(p)
+			writeJSON(w, 200, p.Settings)
+		case http.MethodGet:
+			if p.Settings.BGMAsset == "" {
+				writeJSON(w, 404, map[string]string{"error": "BGM tidak ada"})
+				return
+			}
+			http.ServeFile(w, r, s.Store.AssetPath(p.Settings.BGMAsset))
+		default:
+			writeJSON(w, 405, map[string]string{"error": "method"})
+		}
+	case "sfx":
+		if len(parts) < 3 {
+			writeJSON(w, 400, map[string]string{"error": "scene id"})
+			return
+		}
+		idx := -1
+		for i := range p.Scenes {
+			if p.Scenes[i].ID == parts[2] {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			writeJSON(w, 404, map[string]string{"error": "scene tidak ada"})
+			return
+		}
+		switch r.Method {
+		case http.MethodPost:
+			data, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
+			if err != nil || len(data) == 0 {
+				writeJSON(w, 400, map[string]string{"error": "audio SFX kosong"})
+				return
+			}
+			ext := detectAudioExt(data, r.Header.Get("Content-Type"), r.URL.Query().Get("ext"))
+			name, err := s.Store.SaveAsset(data, ext)
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			p.Scenes[idx].SFXAsset = name
+			_ = s.Store.SaveProject(p)
+			writeJSON(w, 200, p.Scenes[idx])
+		case http.MethodDelete:
+			p.Scenes[idx].SFXAsset = ""
+			_ = s.Store.SaveProject(p)
+			writeJSON(w, 200, p.Scenes[idx])
+		case http.MethodGet:
+			if p.Scenes[idx].SFXAsset == "" {
+				writeJSON(w, 404, map[string]string{"error": "SFX tidak ada"})
+				return
+			}
+			http.ServeFile(w, r, s.Store.AssetPath(p.Scenes[idx].SFXAsset))
+		default:
+			writeJSON(w, 405, map[string]string{"error": "method"})
+		}
 	default:
 		writeJSON(w, 404, map[string]string{"error": "route"})
 	}

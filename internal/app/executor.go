@@ -250,11 +250,26 @@ func (e *Executor) render(p *Project) error {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("render worker (%s): %v: %s", p.Settings.Renderer, err, truncate(string(b), 500))
 	}
-	// render2d already loudnorms while muxing; the Remotion worker does
-	// not, so its output lands ~8 LUFS quieter. Normalize here to the
-	// same target. A failure keeps the original render instead of
-	// throwing away minutes of work.
-	if p.Settings.Renderer == "remotion" {
+	// Optional Fase 2 audio mix (looping BGM with sidechain auto-ducking
+	// under voice + per-scene SFX), uniform across all renderers.
+	mixed := false
+	if hasAudioMix(p) {
+		if err := applyAudioMix(p, e.Store, out); err != nil {
+			e.log(p, "", "audio_mix", "failed", err.Error())
+		} else {
+			mixed = true
+			duck := "off"
+			if p.Settings.duckEnabled() {
+				duck = fmt.Sprintf("on(r=%.1f)", p.Settings.duckRatio())
+			}
+			e.log(p, "", "audio_mix", "generated",
+				fmt.Sprintf("bgm=%t vol=%.2f duck=%s", p.Settings.BGMAsset != "", p.Settings.bgmVolume(), duck))
+		}
+	}
+	// render2d already loudnorms while muxing; Remotion output lands ~8 LUFS
+	// quieter, and any post-mix should be re-normalized to the same target.
+	// A failure keeps the rendered file instead of throwing away minutes of work.
+	if p.Settings.Renderer == "remotion" || mixed {
 		if err := normalizeLoudness(out); err != nil {
 			e.log(p, "", "loudnorm", "failed", err.Error())
 		} else {

@@ -1,4 +1,4 @@
-# HANDOFF ShortFlow — status 2026-12-22 09:20 WIB
+# HANDOFF ShortFlow — status 2026-12-22 20:37 WIB
 
 Pengganti HANDOFF lama. Dokumen ini mencatat status terverifikasi di
 `latifangren/ShortFlow` branch `main` (diperbarui OpenCode setelah uji
@@ -73,7 +73,25 @@ atas perintah eksplisit pemilik.
    - Bukti E2E 3 scene tanpa API key (`MAGPIE_BASE_URL=http://127.0.0.1:3425/v1
      SHORTFLOW_WHISPER=1`): `14,80s`, `1080×1920 @ 30fps`, `8,9 MB`,
      `input_i: "-14.24" LUFS`, `input_tp: "-0.80" dBTP`, transkrip
-     Whisper bersih (`11/11/13` kata), total `185,3s` di CPU i3-9100.
+     Whisper bersih (`11/11/13` kata), total `185,3s` di CPU i3-9100 (`495a8a0`).
+10. Musik/SFX + auto-ducking otomatis (Fase 2, commit ini):
+    - `internal/app/audio_mix.go` (post-pass FFmpeg seragam untuk
+      `remotion`, `render2d`, dan `threejs`): loop/trim + fade BGM,
+      normalisasi `48 kHz stereo`, sidechain auto-ducking waveform
+      (`sidechaincompress=threshold=0.025:ratio=...:attack=40:release=350:makeup=1`),
+      SFX per scene via `adelay`, `amix=normalize=0`, `-c:v copy`,
+      lalu `normalizeLoudness` ke target `−15 LUFS / −1 dBTP`.
+    - `Settings` (`bgmAsset`, `bgmVolume`, `duckEnabled`, `duckRatio`,
+      `sfxVolume`) dan `Scene.sfxAsset`.
+    - HTTP API: `GET/POST/DELETE /api/projects/{id}/bgm` dan
+      `/api/projects/{id}/sfx/{sceneId}`, plus partial update di
+      `POST /api/projects/{id}/settings`.
+    - MCP tools baru: `upload_bgm`, `upload_sfx`, `set_audio_mix`.
+    - Workbench UI (`web/src/main.tsx`, `web/src/style.css`, `webdist`):
+      panel Audio Mix (BGM/SFX) di inspector + penanda `♪` di clip `voice`.
+    - Bukti: `go test -race -v ./...` (`15 passed`), `go vet ./...`,
+      `npm run build` (`1,88s`), ukur ducking `sidechaincompress`:
+      BGM `−35,0 dB` saat vokal vs `−30,1 dB` saat jeda (delta `4,9 dB`).
 
 Tiga renderer hidup: render2d ringan, Remotion editorial, threejs 3D.
 E2E Tier 0 (suara Skyla) → Remotion terbukti: 8 scene, 38,5 detik.
@@ -98,7 +116,9 @@ terbukti: 3 scene, 14,8 detik.
 - Capture threejs per frame lambat di VM (4 menit / 10 detik video);
   di GPU asli jauh lebih cepat, tapi jalur capture belum seefisien
   Remotion. Optimasi berikutnya kalau gaya 3D jadi andalan.
-- Musik/SFX ducking otomatis (Fase 2 roadmap) belum ada.
+- Musik/SFX ducking otomatis (Fase 2): sudah terimplementasi & teruji
+  otomatis (`applyAudioMix` + `normalizeLoudness`, MCP, HTTP, Workbench);
+  tinggal uji dengar E2E dengan lagu BGM nyata + vokal Gemini TTS.
 - Kriteria keluar Fase 1 roadmap belum diuji formal (susun graph dari
   kosong, gate edit manual, ekspor-impor identik) — checkbox roadmap
   di repo juga belum disinkronkan dengan yang sudah jadi.

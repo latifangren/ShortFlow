@@ -31,6 +31,7 @@ type Scene struct {
 	Words        []WordTiming `json:"words,omitempty"`
 	ImageAsset   string       `json:"imageAsset,omitempty"`
 	ImageHash    string       `json:"imageHash,omitempty"`
+	SFXAsset     string       `json:"sfxAsset,omitempty"`
 }
 
 type RunLog struct {
