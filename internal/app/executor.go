@@ -239,6 +239,9 @@ func (e *Executor) render(p *Project) error {
 	case "remotion":
 		script := filepath.Join(e.WorkDir, "workers", "remotion", "render.mjs")
 		cmd = exec.Command("node", script, manifest, out)
+	case "threejs":
+		script := filepath.Join(e.WorkDir, "workers", "threejs", "render.mjs")
+		cmd = exec.Command("node", script, manifest, out)
 	default:
 		script := filepath.Join(e.WorkDir, "workers", "render2d", "render.py")
 		cmd = exec.Command("python3", script, manifest, out)

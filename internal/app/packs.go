@@ -62,7 +62,7 @@ func Packs() []Pack {
 		Pack{ID: "render2d", Kind: "renderer", Name: "Render2D (Pillow)",
 			Desc: "Python + Pillow + FFmpeg, ringan tanpa GPU", Ready: true},
 		Pack{ID: "threejs", Kind: "renderer", Name: "Three.js WebGL",
-			Desc: "3D beneran di browser headless (roblox/fern/map)", Ready: false},
+			Desc: "3D beneran di browser headless (roblox/fern/map)", Ready: true},
 		Pack{ID: "remotion", Kind: "renderer", Name: "Remotion",
 			Desc: "React video vertikal 1080x1920, template Editorial Motion", Ready: true},
 		Pack{ID: "blender", Kind: "renderer", Name: "Blender",

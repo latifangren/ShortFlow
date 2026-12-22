@@ -109,6 +109,7 @@ func (m *MCP) tools() []map[string]any {
 						"end":   map[string]any{"type": "number"},
 					}, "required": []string{"word", "start", "end"}}}},
 			"projectId", "sceneId", "words"),
+		tool("score_hook", "Skor hook transparan naskah project sebelum render", pid, "projectId"),
 		tool("run_project", "Render + QC project (gate harus disetujui bila ada)", pid, "projectId"),
 	}
 }
@@ -345,6 +346,12 @@ func (m *MCP) call(name string, raw json.RawMessage) (string, error) {
 			}
 		}
 		return "", fmt.Errorf("scene tidak ada")
+	case "score_hook":
+		p, err := m.project(get("projectId"))
+		if err != nil {
+			return "", err
+		}
+		return out(ScoreHook(p.Scenes))
 	case "run_project":
 		p, err := m.project(get("projectId"))
 		if err != nil {

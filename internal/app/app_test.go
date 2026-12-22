@@ -269,3 +269,19 @@ func TestMagpieProviderAndCap(t *testing.T) {
 		t.Fatalf("speak gagal: %v", err)
 	}
 }
+
+func TestScoreHook(t *testing.T) {
+	strong := []Scene{
+		{Text: "HP retak cuma lu jual 50 ribu? Konyol banget!", Emotion: Emotion{Label: "mocking"}},
+		{Text: "Server ini jalan 24 jam, kuota nol rupiah.", Emotion: Emotion{Label: "excited"}},
+		{Text: "Salah kernel? Bootloop. Berani coba?", Emotion: Emotion{Label: "warning"}},
+		{Text: "Nggak berani? Jual aja, komen GAS kalau berani.", Emotion: Emotion{Label: "dismissive"}},
+	}
+	weak := []Scene{{Text: "Hari ini kita akan membahas tentang server rumahan secara umum dan menyeluruh untuk pemula.", Emotion: Emotion{Label: "serious"}}}
+	if ScoreHook(strong).Total < 70 {
+		t.Fatalf("skor kuat terlalu rendah: %+v", ScoreHook(strong))
+	}
+	if ScoreHook(weak).Total > 40 || len(ScoreHook(weak).Fixes) == 0 {
+		t.Fatalf("skor lemah tidak terdeteksi: %+v", ScoreHook(weak))
+	}
+}

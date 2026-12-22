@@ -1,0 +1,9 @@
+{
+  "name": "shortflow-threejs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": { "puppeteer-core": "23.11.1", "three": "0.170.0" },
+  "devDependencies": { "@types/three": "0.170.0", "esbuild": "0.24.2", "typescript": "5.7.2" }
+}
