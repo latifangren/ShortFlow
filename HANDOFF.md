@@ -1,9 +1,9 @@
-# HANDOFF ShortFlow — status 2026-12-22 08:22 WIB
+# HANDOFF ShortFlow — status 2026-12-22 09:20 WIB
 
-Pengganti HANDOFF lama (ditulis sebelum opsi 1 OpenCode jalan; isinya sudah
-ketinggalan 6+ commit). Dokumen ini disiapkan Skyla AI dari laporan kerja
-yang sudah terverifikasi di chat, belum masuk repo — push hanya atas
-perintah pemilik.
+Pengganti HANDOFF lama. Dokumen ini mencatat status terverifikasi di
+`latifangren/ShortFlow` branch `main` (diperbarui OpenCode setelah uji
+langsung Magpie lokal, `faster-whisper`, dan E2E Remotion). Push hanya
+atas perintah eksplisit pemilik.
 
 ## Arah yang dipilih pemilik
 
@@ -47,21 +47,54 @@ perintah pemilik.
    renderer threejs blocky 3D: kota, karakter lompat pose per emosi,
    koin berputar, kamera punch-in, caption highlight per kata,
    loudnorm −15,37 LUFS (`38b0ade`). Bukti 2 scene 10,1 detik.
+8. Magpie lokal tanpa API key (`891da64`): `Available()` mengizinkan
+   loopback (`127.0.0.1`/`localhost`/`::1`) tanpa `MAGPIE_API_KEY`;
+   TTS native `/v1beta/models/ai-studio/gemini-3.8-flash-tts:generateContent`
+   dengan parser `inlineData` + multi-chunk Markdown data URI
+   `[media](data:audio/l16;...;base64,...)` dibungkus WAV; default gambar
+   naik ke `ai-studio/gemini-nano-banana-3` (`size: "1024x1792"`,
+   opsi Nano Banana 2 `ai-studio/gemini-3.1-flash-image`). Bukti uji
+   gambar: NB3 `1530×2720` (`17,1s`), NB2 `1536×2752` (`14,7s`);
+   E2E `render2d` `4,97s` (`−14,39 LUFS`) + cache hit di run ke-2.
+9. `faster-whisper` lokal + E2E penuh Magpie → Whisper → Remotion
+   (commit ini):
+   - `workers/whisper/words.py` decode audio ke PCM 16 kHz mono lewat
+     `ffmpeg` (workaround `av>=19` menghapus argumen `metadata_errors`
+     yang masih dipakai `faster-whisper 1.2.1`); `internal/app/executor.go`
+     otomatis memakai `workers/whisper/.venv/bin/python` (override
+     `SHORTFLOW_PYTHON`).
+   - Fix kritis `internal/app/provider.go`: `speakGeminiNative` mengirim
+     `sc.Text` verbatim karena backend `ai-studio` lokal menolak
+     `systemInstruction` (`HTTP 400`) dan prefix instruksi emosi ikut
+     dibaca keras (±5 detik ekstra per scene).
+   - Fix visual `workers/remotion/src/ShortFlowVideo.tsx`: watermark
+     `01`/`02`/`03` diperkecil & digeser ke kanan-atas agar tidak
+     bertabrakan dengan teks caption; kontras label durasi diperbaiki.
+   - Bukti E2E 3 scene tanpa API key (`MAGPIE_BASE_URL=http://127.0.0.1:3425/v1
+     SHORTFLOW_WHISPER=1`): `14,80s`, `1080×1920 @ 30fps`, `8,9 MB`,
+     `input_i: "-14.24" LUFS`, `input_tp: "-0.80" dBTP`, transkrip
+     Whisper bersih (`11/11/13` kata), total `185,3s` di CPU i3-9100.
 
 Tiga renderer hidup: render2d ringan, Remotion editorial, threejs 3D.
 E2E Tier 0 (suara Skyla) → Remotion terbukti: 8 scene, 38,5 detik.
+E2E Tier 1 lokal (Magpie Gemini TTS + Nano Banana 3 + Whisper) → Remotion
+terbukti: 3 scene, 14,8 detik.
 
 ## Belum terbukti / belum dikerjakan
 
-- Magpie asli (TTS + gambar): menunggu key di environment PC/Ubuntu
-  pemilik. Jalur bridge terbukti penuh; kontrak tier teruji dengan
-  server tiruan.
-- faster-whisper asli: belum terpasang di VM; kontrak teruji, model
-  belum. Di PC: `pip install faster-whisper`.
+- Magpie lokal `ai-studio`: TTS native (`:generateContent`) & gambar
+  Nano Banana 2/3 sudah terbukti jalan **tanpa API key** di Ubuntu.
+  Catatan: 1 dari 8 akun di Magpie UI masih berstatus `Sign-in required`,
+  endpoint OpenAI `/v1/audio/speech` mengembalikan `404` pada plugin
+  `magpie-gemini-web`, dan MCP `magpie-gemini-media-tool__speak_text`
+  error `All API keys exhausted` — jalur yang dipakai ShortFlow adalah
+  endpoint native `/v1beta/...:generateContent`.
+- `faster-whisper` lokal di Ubuntu sudah terbukti (`workers/whisper/.venv`,
+  `5,23s` CPU untuk ±5s audio); di PC Windows belum diuji.
 - NVENC + Chrome di PC Windows pemilik belum diuji.
-- Suara tidak robot: TTS bawaan Skyla masih robot di telinga pemilik;
-  Gemini TTS via Tier 1 adalah jalur uji berikutnya, atau rekaman
-  suara pemilik sendiri.
+- Evaluasi telinga pemilik atas suara `Puck` dari `gemini-3.8-flash-tts`
+  (apakah sudah pas menggantikan TTS bawaan Skyla yang dinilai robot),
+  plus alternatif rekaman suara sendiri atau voice lain bila perlu.
 - Capture threejs per frame lambat di VM (4 menit / 10 detik video);
   di GPU asli jauh lebih cepat, tapi jalur capture belum seefisien
   Remotion. Optimasi berikutnya kalau gaya 3D jadi andalan.
@@ -71,8 +104,6 @@ E2E Tier 0 (suara Skyla) → Remotion terbukti: 8 scene, 38,5 detik.
   di repo juga belum disinkronkan dengan yang sudah jadi.
 - Fase 3 (Clip) dan sisa Fase 4 (Animate offline, Publish) belum
   dimulai. MCP yang di roadmap masuk Fase 4 sudah hidup duluan.
-- Clone OpenCode di Ubuntu tertinggal beberapa commit dari main;
-  `git pull` dulu sebelum kerja lagi.
 
 ## Aturan kerja
 

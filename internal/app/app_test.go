@@ -297,6 +297,22 @@ func TestMagpieGeminiTTSMultiChunkAndNoKey(t *testing.T) {
 			if auth := r.Header.Get("Authorization"); auth != "" {
 				t.Errorf("tidak boleh kirim Authorization saat Key kosong, dapat %q", auth)
 			}
+			var reqBody struct {
+				SystemInstruction any `json:"systemInstruction"`
+				Contents          []struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"contents"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&reqBody)
+			if reqBody.SystemInstruction != nil {
+				t.Errorf("jangan kirim systemInstruction ke native Gemini TTS lokal")
+			}
+			if len(reqBody.Contents) == 0 || len(reqBody.Contents[0].Parts) == 0 ||
+				reqBody.Contents[0].Parts[0].Text != "tes dua chunk" {
+				t.Errorf("teks TTS harus verbatim tanpa instruksi emosi yang ikut dibaca: %+v", reqBody.Contents)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"candidates": []any{
 					map[string]any{
@@ -338,7 +354,7 @@ func TestMagpieGeminiTTSMultiChunkAndNoKey(t *testing.T) {
 		TTSMode: "gemini",
 		Client:  srv.Client(),
 	}
-	wav, err := p.Speak(Scene{Text: "tes dua chunk"})
+	wav, err := p.Speak(Scene{Text: "tes dua chunk", Emotion: Emotion{Label: "mocking"}})
 	if err != nil {
 		t.Fatalf("Speak native gemini gagal: %v", err)
 	}

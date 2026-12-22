@@ -334,13 +334,15 @@ const SceneSlide: React.FC<{
           <div
             style={{
               position: "absolute",
-              right: 34,
-              top: -18,
-              fontSize: 200,
+              right: 28,
+              top: 10,
+              fontSize: 120,
               fontWeight: 900,
-              color: "rgba(255,255,255,0.035)",
+              color: "rgba(255,255,255,0.045)",
               lineHeight: 1,
               userSelect: "none",
+              zIndex: 0,
+              pointerEvents: "none",
             }}
           >
             {sceneNum}
@@ -349,9 +351,12 @@ const SceneSlide: React.FC<{
           {/* Kinetic chunk caption */}
           <div
             style={{
+              position: "relative",
+              zIndex: 1,
               display: "flex",
               flexWrap: "wrap",
-              gap: "18px 22px",
+              gap: "18px 20px",
+              paddingRight: 16,
               alignItems: "baseline",
               minHeight: 280,
               alignContent: "center",
@@ -366,7 +371,7 @@ const SceneSlide: React.FC<{
                 <span
                   key={`${activeChunkIdx}-${idx}`}
                   style={{
-                    fontSize: isFirst ? 86 : 78,
+                    fontSize: isFirst ? 82 : 74,
                     fontWeight: 900,
                     lineHeight: 1.12,
                     letterSpacing: "-0.025em",
@@ -394,9 +399,11 @@ const SceneSlide: React.FC<{
           {/* Full sentence context strip */}
           <div
             style={{
+              position: "relative",
+              zIndex: 1,
               marginTop: 42,
               paddingTop: 28,
-              borderTop: "1px solid rgba(255,255,255,0.10)",
+              borderTop: "1px solid rgba(255,255,255,0.12)",
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
@@ -413,7 +420,7 @@ const SceneSlide: React.FC<{
               style={{
                 fontSize: 22,
                 fontWeight: 600,
-                color: "rgba(203, 213, 225, 0.65)",
+                color: "rgba(226, 232, 240, 0.80)",
                 fontVariantNumeric: "tabular-nums",
               }}
             >

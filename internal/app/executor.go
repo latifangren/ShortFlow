@@ -343,17 +343,34 @@ func SanitizeWords(words []WordTiming, duration float64) []WordTiming {
 // worker when SHORTFLOW_WHISPER=1. Scenes that already carry words
 // (agent-supplied or cached from a previous run) are left alone, and
 // any failure only logs: captions fall back to linear interpolation.
+func whisperPython(workDir string) string {
+	if py := os.Getenv("SHORTFLOW_PYTHON"); py != "" {
+		return py
+	}
+	for _, rel := range []string{
+		filepath.Join("workers", "whisper", ".venv", "bin", "python"),
+		filepath.Join("workers", "whisper", ".venv", "Scripts", "python.exe"),
+	} {
+		cand := filepath.Join(workDir, rel)
+		if _, err := os.Stat(cand); err == nil {
+			return cand
+		}
+	}
+	return "python3"
+}
+
 func (e *Executor) alignWords(p *Project) {
 	if os.Getenv("SHORTFLOW_WHISPER") != "1" {
 		return
 	}
 	script := filepath.Join(e.WorkDir, "workers", "whisper", "words.py")
+	py := whisperPython(e.WorkDir)
 	for i := range p.Scenes {
 		sc := &p.Scenes[i]
 		if len(sc.Words) > 0 || sc.AudioAsset == "" {
 			continue
 		}
-		cmd := exec.Command("python3", script, e.Store.AssetPath(sc.AudioAsset))
+		cmd := exec.Command(py, script, e.Store.AssetPath(sc.AudioAsset))
 		cmd.Dir = e.WorkDir
 		b, err := cmd.Output()
 		if err != nil {

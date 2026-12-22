@@ -143,18 +143,20 @@ func (p *MagpieProvider) Speak(sc Scene) ([]byte, error) {
 	if p.CapUSD > 0 && p.SpentUSD+est > p.CapUSD {
 		return nil, fmt.Errorf("batas biaya tercapai: estimasi $%.4f melewati cap $%.2f", est, p.CapUSD)
 	}
-	prompt := sc.Text
-	if sc.Emotion.Label != "" {
-		prompt = "Ucapkan dengan nada " + sc.Emotion.Label +
-			", sarcastic dan clickbait, jangan kalem: " + sc.Text
-	}
 	var (
 		wav []byte
 		err error
 	)
 	if p.useGeminiTTS() {
-		wav, err = p.speakGeminiNative(prompt)
+		// Native Gemini TTS reads contents text verbatim (and rejects
+		// systemInstruction with HTTP 400 on Magpie's ai-studio backend).
+		wav, err = p.speakGeminiNative(sc.Text)
 	} else {
+		prompt := sc.Text
+		if sc.Emotion.Label != "" {
+			prompt = "Ucapkan dengan nada " + sc.Emotion.Label +
+				", sarcastic dan clickbait, jangan kalem: " + sc.Text
+		}
 		wav, err = p.speakOpenAI(prompt)
 	}
 	if err != nil {
